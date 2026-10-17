@@ -1,18 +1,13 @@
-// Image saving: two independent triggers feeding one save path.
+// Image saving, via Facebook's own "..." menu Save button: intercepts the click on the
+// hidden download anchor Facebook's JS creates for it (see the comment where that
+// listener is installed for how an on-device DOM capture found it and why intercepting
+// the click, not the resulting download, is what actually works).
 //
-// 1. Facebook's own "..." menu Save button — handled below by intercepting the click
-//    on the hidden download anchor Facebook's JS creates for it (see the comment where
-//    that listener is installed for how an on-device DOM capture found it and why
-//    intercepting the click, not the resulting download, is what actually works).
-// 2. A long-press on an image, for when there's no such button to begin with. Not
-//    relying on Android WebView's own native long-press detection: an on-device test
-//    found it never fired at all on a Facebook photo, most likely because Facebook's
-//    own photo viewer calls preventDefault() on touchstart for its pinch/zoom/swipe
-//    gestures — which stops the platform's gesture detector from ever recognizing the
-//    touch as a long press to begin with, regardless of what a native
-//    View.OnLongClickListener is set up to do. This detects the hold itself in JS
-//    instead, on capture-phase passive listeners so it sees every touch before the
-//    page's own handlers can consume it, and works the same either way.
+// A JS long-press-to-save used to live here too, but it could never reliably tell WHAT
+// was being held: it fell back to "the most recently created image blob" whenever the
+// point-based DOM search found nothing, so a long-press on anything — a Like button
+// held for the reactions picker, say — saved a photo. Removed rather than kept as a
+// guess; Facebook's own Save button is the supported path.
 (function () {
   if (window.__ffwImageSaveInstalled) return;
   window.__ffwImageSaveInstalled = true;
@@ -43,113 +38,17 @@
   // any user action could trigger Facebook's own Save flow, so nothing created after
   // this point is missed.
   var blobRegistry = {};
-  // The most recently created image blob — a fallback guess for "the photo currently
-  // being viewed" when the long-press point-based DOM search below comes up empty. The
-  // download-anchor blob this registry was built for proved the fix works at all (the
-  // "..." Save button now reads it straight from here); if the full-screen viewer's own
-  // <img> is *also* blob-backed, as seems likely given how blob-heavy this flow already
-  // is, this catches it without needing to find that element in the DOM at all — sidestepping
-  // whatever's stopping elementsFromPoint from seeing it (still unexplained: every
-  // long-press trace so far found only shallow, unrelated elements at the touch point,
-  // consistently, regardless of where on screen it was).
-  var lastImageBlobUrl = null;
   var nativeCreateObjectURL = URL.createObjectURL;
   URL.createObjectURL = function (obj) {
     var url = nativeCreateObjectURL.call(URL, obj);
     try {
       blobRegistry[url] = obj;
       if (obj && typeof obj.type === 'string' && obj.type.indexOf('image/') === 0) {
-        lastImageBlobUrl = url;
         log('createObjectURL image blob, size=' + obj.size + ' type=' + obj.type + ' url=' + url.substring(0, 60));
       }
     } catch (e) {}
     return url;
   };
-
-  var LONG_PRESS_MS = 500;
-  // Cancels the hold if the finger actually moves — a scroll or swipe starting on top
-  // of an image shouldn't be mistaken for someone holding still on it.
-  var MOVE_TOLERANCE = 12;
-
-  var timer = null;
-  var startX = 0;
-  var startY = 0;
-
-  // Not just <img>: a first version of this only checked tagName === 'IMG' and found
-  // nothing at all on the full-screen photo viewer (reported as long-press doing
-  // literally nothing there) — that view most likely paints the photo as a CSS
-  // background-image on a div instead, for its own pinch/zoom layering. Checking
-  // every element in z-order at the point (not just the topmost) covers both cases,
-  // since either an <img> or a background-image can sit under an interactive overlay
-  // that would otherwise be the only thing elementFromPoint alone returns.
-  function backgroundImageUrl(el) {
-    var bg = getComputedStyle(el).backgroundImage;
-    var match = bg && /url\(["']?([^"')]+)["']?\)/.exec(bg);
-    return match ? match[1] : null;
-  }
-
-  // Logs what was actually AT the touch point when neither check above matched —
-  // an on-device trace found a real case of this (a full-screen photo view, reported
-  // as long-press doing nothing there) where the debug dump's own separate HTML
-  // capture couldn't help explain it: by the time that capture ran, the screen had
-  // already changed back to something else, showing a different DOM entirely.
-  // Logging the stack right here, in the moment the touch itself happened, doesn't
-  // have that problem — it's already in the shared timeline before anything else can
-  // change.
-  function describeStack(stack) {
-    var parts = [];
-    for (var i = 0; i < Math.min(stack.length, 6); i++) {
-      var el = stack[i];
-      if (!el) continue;
-      var desc = el.tagName;
-      if (el.id) desc += '#' + el.id;
-      if (el.className && typeof el.className === 'string') desc += '.' + el.className.split(' ').join('.');
-      parts.push(desc);
-    }
-    return parts.join(' > ');
-  }
-
-  function imageUrlAt(x, y) {
-    var stack = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [document.elementFromPoint(x, y)];
-    for (var i = 0; i < stack.length; i++) {
-      var el = stack[i];
-      if (!el) continue;
-      if (el.tagName === 'IMG' && el.src) return el.src;
-      var bgUrl = backgroundImageUrl(el);
-      if (bgUrl) return bgUrl;
-    }
-    // Broad fallback: some element on screen right now is showing a blob: image (the
-    // "..." menu's own Save button proved one exists whenever a photo is open — see
-    // MainActivity's setDownloadListener log) even if it isn't exactly under this
-    // touch point, e.g. because of how a pinch/zoom transform or an invisible gesture
-    // layer positions things. Picking the largest on-screen blob <img> is a reasonable
-    // guess at "the photo being viewed" when the precise point-based search comes up
-    // empty.
-    var blobImgs = document.querySelectorAll('img[src^="blob:"]');
-    var best = null;
-    var bestArea = 0;
-    for (var j = 0; j < blobImgs.length; j++) {
-      var rect = blobImgs[j].getBoundingClientRect();
-      var area = rect.width * rect.height;
-      if (area > bestArea) {
-        bestArea = area;
-        best = blobImgs[j];
-      }
-    }
-    if (best) return best.src;
-
-    // Last resort: the most recent image blob created at all (see lastImageBlobUrl's
-    // own comment), regardless of whether any element on screen currently references
-    // it — only reached once both the point-based and on-screen-<img> searches above
-    // have already come up empty.
-    if (lastImageBlobUrl) {
-      log('nothing matched at point or on screen; falling back to last image blob ' + lastImageBlobUrl.substring(0, 60));
-      return lastImageBlobUrl;
-    }
-
-    log('nothing matched at point; stack=[' + describeStack(stack) + '] blobImgCount=' + blobImgs.length);
-    return null;
-  }
 
   // The image's own src isn't always a fetchable http(s) URL: an on-device test of the
   // "..." menu's own Save button (WebView.setDownloadListener, in MainActivity) failed
@@ -181,15 +80,6 @@
       log('NativeMedia.' + method + ' call returned normally, argLength=' + (arg ? arg.length : 0));
     } catch (e) {
       log('NativeMedia.' + method + ' threw: ' + (e && (e.message || String(e))));
-    }
-  }
-
-  function sendForSave(url) {
-    log('sendForSave ' + url.substring(0, 60));
-    if (url.indexOf('blob:') === 0 || url.indexOf('data:') === 0) {
-      resolveAndSend(url);
-    } else {
-      callNativeMedia('onImageUrl', url);
     }
   }
 
@@ -259,47 +149,4 @@
     e.stopPropagation();
     resolveAndSend(href);
   }, true);
-
-  function cancel() {
-    if (timer) {
-      clearTimeout(timer);
-      timer = null;
-    }
-  }
-
-  document.addEventListener('touchstart', function (e) {
-    if (e.touches.length !== 1) {
-      cancel();
-      return;
-    }
-    var touch = e.touches[0];
-    startX = touch.clientX;
-    startY = touch.clientY;
-    cancel();
-    timer = setTimeout(function () {
-      timer = null;
-      var url = imageUrlAt(startX, startY);
-      log('long-press fired at ' + Math.round(startX) + ',' + Math.round(startY) + ' -> ' + (url ? url.substring(0, 60) : 'nothing found'));
-      // Reported once as "long-press does literally nothing": with no image found,
-      // this used to do nothing at all, which looked identical to the hold timer never
-      // having fired in the first place. A visible "not found" now rules that out —
-      // if this still never appears, the timer/touch handling itself isn't the issue.
-      if (url) {
-        sendForSave(url);
-      } else {
-        callNativeMedia('onImageResolveFailed', 'Δεν βρέθηκε εικόνα σε αυτό το σημείο');
-      }
-    }, LONG_PRESS_MS);
-  }, { capture: true, passive: true });
-
-  document.addEventListener('touchmove', function (e) {
-    if (!timer || e.touches.length !== 1) return;
-    var touch = e.touches[0];
-    if (Math.abs(touch.clientX - startX) > MOVE_TOLERANCE || Math.abs(touch.clientY - startY) > MOVE_TOLERANCE) {
-      cancel();
-    }
-  }, { capture: true, passive: true });
-
-  document.addEventListener('touchend', cancel, { capture: true, passive: true });
-  document.addEventListener('touchcancel', cancel, { capture: true, passive: true });
 })();

@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -82,6 +83,9 @@ private const val REFRESH_SCROLL_TOP_JS = "window.__ffwRefreshScrollTop && windo
 private const val REFRESH_POST_NAV_JS = "window.__ffwRefreshPostNav && window.__ffwRefreshPostNav();"
 private const val CAPTURE_HISTORY_JS = "window.__ffwCaptureHistory && window.__ffwCaptureHistory();"
 private const val SEARCH_URL_PREFIX = "https://m.facebook.com/search/top/?q="
+
+// See MainActivity.isRecentDuplicateSave.
+private const val DUPLICATE_SAVE_WINDOW_MS = 15_000L
 
 class MainActivity : ComponentActivity() {
 
@@ -210,10 +214,29 @@ class MainActivity : ComponentActivity() {
         action()
     }
 
-    // Reachable from image_save.js's own long-press detection and from
-    // WebView.setDownloadListener, both times for a plain http(s) image URL — see
+    // The "..." menu's Save gives no feedback until Facebook has finished producing the
+    // image on its own side, which can take a while — and a second tap in the meantime
+    // used to save the same photo again. The same content arriving again within this
+    // window is treated as that repeat, not as a new request.
+    private var lastSaveKey: String? = null
+    private var lastSaveAtMs = 0L
+
+    private fun isRecentDuplicateSave(key: String): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (key == lastSaveKey && now - lastSaveAtMs < DUPLICATE_SAVE_WINDOW_MS) {
+            MediaLog.log("duplicate save ignored")
+            Toast.makeText(this, "Η εικόνα αποθηκεύεται ήδη ή μόλις αποθηκεύτηκε", Toast.LENGTH_SHORT).show()
+            return true
+        }
+        lastSaveKey = key
+        lastSaveAtMs = now
+        return false
+    }
+
+    // Reachable from WebView.setDownloadListener for a plain http(s) image URL — see
     // MediaBridge.onImageUrl / MediaDownloader.saveImage.
     private fun saveImage(url: String) = withStoragePermission {
+        if (isRecentDuplicateSave(url)) return@withStoragePermission
         MediaLog.log("saveImage url=" + url.take(80))
         Toast.makeText(this, "Αποθήκευση εικόνας...", Toast.LENGTH_SHORT).show()
         activityScope.launch { reportSaveResult(MediaDownloader.saveImage(this@MainActivity, url)) }
@@ -224,6 +247,7 @@ class MainActivity : ComponentActivity() {
     // here at all) and hands over the actual bytes as a data: URL instead — see
     // MediaBridge.onImageDataUrl / MediaDownloader.saveImageDataUrl.
     private fun saveImageDataUrl(dataUrl: String) = withStoragePermission {
+        if (isRecentDuplicateSave("data:${dataUrl.length}:${dataUrl.hashCode()}")) return@withStoragePermission
         MediaLog.log("saveImageDataUrl length=" + dataUrl.length)
         Toast.makeText(this, "Αποθήκευση εικόνας...", Toast.LENGTH_SHORT).show()
         activityScope.launch { reportSaveResult(MediaDownloader.saveImageDataUrl(this@MainActivity, dataUrl)) }
