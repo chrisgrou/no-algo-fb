@@ -290,6 +290,51 @@
     window.NativeFilter && window.NativeFilter.reportStats &&
       window.NativeFilter.reportStats(
         considered, resolved, hiddenCount, verifiedHidden, unresolvedVisible, gapsCollapsed);
+    scheduleLoadMore();
+  }
+
+  // With most of the feed filtered out the page can end up only a screen or two long
+  // (an on-device capture: 61 of 126 post containers hidden, none from the allow-list,
+  // blank feed). Facebook loads more posts only when the bottom is scrolled near, and
+  // hidden posts take no height, so nothing ever triggers it. When what's left below
+  // the viewport is short, nudge the page to its bottom so Facebook fetches the next
+  // batch; the attempt counter resets whenever the post count grows, and gives up
+  // after a run of attempts that brought nothing.
+  var loadMoreTimer = null;
+  var loadMoreAttempts = 0;
+  var lastPostCount = 0;
+  var MAX_LOAD_MORE_ATTEMPTS = 12;
+
+  function visibleContentBottom() {
+    var bottom = 0;
+    var scroller = document.querySelector(SCROLLER_SELECTOR);
+    var items = scroller ? scroller.children : document.body.children;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].hasAttribute(HIDDEN_ATTR) || !occupiesSpace(items[i])) continue;
+      var r = items[i].getBoundingClientRect();
+      if (r.bottom > bottom) bottom = r.bottom;
+    }
+    return bottom;
+  }
+
+  function maybeLoadMore() {
+    loadMoreTimer = null;
+    if (!filteringEnabled() || allowed.size === 0) return;
+    if (feedScopeGuardEnabled() && !isFeedPage()) return;
+    var count = document.querySelectorAll(POST_SELECTOR).length;
+    if (count > lastPostCount) loadMoreAttempts = 0;
+    lastPostCount = count;
+    if (loadMoreAttempts >= MAX_LOAD_MORE_ATTEMPTS) return;
+    if (visibleContentBottom() - window.innerHeight > window.innerHeight) return;
+    loadMoreAttempts++;
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    window.dispatchEvent(new Event('scroll'));
+    loadMoreTimer = setTimeout(maybeLoadMore, 1500);
+  }
+
+  function scheduleLoadMore() {
+    if (loadMoreTimer) return;
+    loadMoreTimer = setTimeout(maybeLoadMore, 800);
   }
 
   window.__ffwRefreshAllowed = function () {

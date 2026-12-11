@@ -183,7 +183,7 @@
     timer = setTimeout(function () {
       timer = null;
       apply();
-    }, 300);
+    }, 80);
   });
   // attributeFilter: ['aria-label'], not attributes:true broadly — an earlier version
   // of a different script (nav_override.js) watched every attribute and measurably
