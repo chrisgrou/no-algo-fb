@@ -357,6 +357,28 @@
     return bottom;
   }
 
+  // When the whole page is shorter than the screen there is nothing to scroll, so a
+  // scrollTo() is a no-op that fires no scroll event, and a bare dispatched event may
+  // not reach whatever Facebook is actually listening on. A temporary spacer at the end
+  // of <body> makes the page genuinely scrollable, so a real scroll to the bottom (and
+  // back) happens and produces the events Facebook's own loader watches for.
+  function ensureSpacer() {
+    var spacer = document.getElementById('ffw-load-spacer');
+    if (!spacer) {
+      spacer = document.createElement('div');
+      spacer.id = 'ffw-load-spacer';
+      spacer.style.cssText = 'width:1px;pointer-events:none;';
+      document.body.appendChild(spacer);
+    }
+    spacer.style.height = Math.round(window.innerHeight * 1.5) + 'px';
+    return spacer;
+  }
+
+  function removeSpacer() {
+    var spacer = document.getElementById('ffw-load-spacer');
+    if (spacer) spacer.parentNode.removeChild(spacer);
+  }
+
   function maybeLoadMore() {
     loadMoreTimer = null;
     if (!filteringEnabled() || allowed.size === 0) return;
@@ -364,11 +386,29 @@
     var count = document.querySelectorAll(POST_SELECTOR).length;
     if (count > lastPostCount) loadMoreAttempts = 0;
     lastPostCount = count;
-    if (loadMoreAttempts >= MAX_LOAD_MORE_ATTEMPTS) return;
-    if (visibleContentBottom() - window.innerHeight > window.innerHeight) return;
+    var short = visibleContentBottom() - window.innerHeight <= window.innerHeight;
+    if (!short) {
+      removeSpacer();
+      return;
+    }
+    if (loadMoreAttempts >= MAX_LOAD_MORE_ATTEMPTS) {
+      removeSpacer();
+      return;
+    }
     loadMoreAttempts++;
-    window.scrollTo(0, document.documentElement.scrollHeight);
+    if (window.__ffwLog) {
+      window.__ffwLog('load-more: attempt ' + loadMoreAttempts + ' posts=' + count +
+        ' bottom=' + Math.round(visibleContentBottom()) + ' docH=' + document.documentElement.scrollHeight);
+    }
+    var prevY = window.scrollY;
+    ensureSpacer();
+    var target = document.documentElement.scrollHeight;
+    window.scrollTo(0, target);
+    var sc = document.querySelector(SCROLLER_SELECTOR);
+    if (sc) sc.dispatchEvent(new Event('scroll'));
     window.dispatchEvent(new Event('scroll'));
+    // Back to where the user was, so the spacer's blank space is never left on screen.
+    setTimeout(function () { window.scrollTo(0, prevY); }, 400);
     loadMoreTimer = setTimeout(maybeLoadMore, 1500);
   }
 
