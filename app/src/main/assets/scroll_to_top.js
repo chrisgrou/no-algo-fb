@@ -29,6 +29,24 @@
     return document.title === 'Facebook' && (location.pathname === '/' || location.pathname === '');
   }
 
+  // Opening a post (or its comments) from the feed can keep the same title and path
+  // and leave the feed's own scroller in the DOM underneath, still scrolled far down —
+  // so isFeedPage() alone kept the button showing over the post. Two more checks:
+  // the feed scroller must actually be what's on screen at the center of the viewport,
+  // and the user must not be typing (a focused input/comment box means the on-screen
+  // keyboard is up and the button only gets in the way).
+  function feedIsOnScreen() {
+    var sc = document.querySelector('[data-type="vscroller"]');
+    if (!sc) return true;
+    var el = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+    return !!el && sc.contains(el);
+  }
+
+  function isTyping() {
+    var a = document.activeElement;
+    return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable === true);
+  }
+
   function buttonSize() {
     try {
       var size = window.NativeDisplay ? window.NativeDisplay.getButtonSize() : 52;
@@ -93,7 +111,8 @@
   }
 
   function update() {
-    var visible = isFeedPage() && enabled() && currentY() > SHOW_THRESHOLD;
+    var visible = isFeedPage() && enabled() && currentY() > SHOW_THRESHOLD &&
+      !isTyping() && feedIsOnScreen();
     var el = ensureButton();
     var size = buttonSize();
     el.style.width = size + 'px';
