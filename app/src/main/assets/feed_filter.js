@@ -42,6 +42,8 @@
   // Separate from HIDDEN_ATTR because gap marks are recomputed from scratch on every
   // pass: an empty band can fill with lazy-loaded content later and must come back.
   var GAP_ATTR = 'data-ffw-gap';
+  // Same recompute-every-pass lifecycle: the thin separator before a hidden post.
+  var SEP_ATTR = 'data-ffw-sep';
   // A post already decided doesn't need re-deciding on every scroll-triggered pass —
   // only on a full re-check (the allow-list changed). Infinite scroll on a long feed
   // was re-running sourceNameFor/hide/collapse over every earlier post on every batch
@@ -58,7 +60,7 @@
     var style = document.createElement('style');
     style.id = 'ffw-style';
     style.textContent =
-      '[' + HIDDEN_ATTR + '="1"],[' + GAP_ATTR + '="1"]{display:none !important;}';
+      '[' + HIDDEN_ATTR + '="1"],[' + GAP_ATTR + '="1"],[' + SEP_ATTR + '="1"]{display:none !important;}';
     (document.head || document.documentElement).appendChild(style);
   }
 
@@ -242,6 +244,28 @@
     return collapsed;
   }
 
+  // Every post is preceded by a thin separator (an on-device capture: a 1px element with
+  // margin-top:2px, a sibling of the post container) that stays behind when the post is
+  // hidden. Individually it is ~3px, but a feed that hides most of its posts stacks them
+  // — a run of ~17 hidden posts left a ~50px black band between two visible ones. Hides
+  // the separator in front of each hidden post (or hidden wrapper); recomputed every
+  // pass so unhiding a post brings its separator back.
+  function collapseSeparators() {
+    var stale = document.querySelectorAll('[' + SEP_ATTR + '="1"]');
+    for (var i = 0; i < stale.length; i++) stale[i].removeAttribute(SEP_ATTR);
+
+    var hidden = document.querySelectorAll('[' + HIDDEN_ATTR + '="1"]');
+    for (var j = 0; j < hidden.length; j++) {
+      var el = hidden[j];
+      if (el.parentElement && el.parentElement.hasAttribute(HIDDEN_ATTR)) continue;
+      var prev = el.previousElementSibling;
+      if (!prev || prev.hasAttribute(HIDDEN_ATTR) || prev.hasAttribute(SEP_ATTR)) continue;
+      if ((prev.innerText || '').trim() !== '') continue;
+      if (prev.getBoundingClientRect().height > 8) continue;
+      prev.setAttribute(SEP_ATTR, '1');
+    }
+  }
+
   // force=true (only from __ffwRefreshAllowed) re-decides every post, since a changed
   // allow-list can flip a decision already marked DECIDED_ATTR. Everything else — new
   // content streaming in from a scroll or pull-to-refresh — only has new posts to
@@ -299,6 +323,7 @@
     }
 
     var gapsCollapsed = collapseGaps(scroller);
+    collapseSeparators();
     console.log('[ffw] posts:', considered, '| sources:', resolved, '| hidden:', hiddenCount,
       '| verified:', verifiedHidden, '| unresolved-visible:', unresolvedVisible,
       '| gaps collapsed:', gapsCollapsed);
