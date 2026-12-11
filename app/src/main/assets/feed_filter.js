@@ -134,7 +134,22 @@
 
   // The group/page the post comes from. The first link in the post header is that
   // source; the avatar's aria-label is only a fallback for shapes with no link.
+  //
+  // A group post is the exception: its header's first role="link" is the poster's own
+  // name, and the group is only a role="button" (aria-label "<group> group profile
+  // picture", plus a second button labelled with the bare group name). An on-device
+  // capture showed every post from an allow-listed group ("Home Assistant", "Tesla Fans
+  // Greece", ...) judged by its poster's name instead and hidden, leaving the feed
+  // nearly empty — so that label is checked first.
+  var GROUP_PICTURE_SUFFIX = ' group profile picture';
+
   function sourceNameFor(post) {
+    var groupPicture = post.querySelector('[aria-label$="' + GROUP_PICTURE_SUFFIX + '"]');
+    if (groupPicture) {
+      var label = groupPicture.getAttribute('aria-label') || '';
+      var group = normalizeName(label.slice(0, label.length - GROUP_PICTURE_SUFFIX.length));
+      if (group) return group;
+    }
     var link = post.querySelector(LINK_SELECTOR);
     if (link) {
       var text = normalizeName(link.textContent || '');
