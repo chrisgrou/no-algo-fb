@@ -396,6 +396,7 @@ private fun App(
             updateViewModel = updateViewModel,
         )
         Screen.Sync -> SourceSyncScreen(
+            existing = settingsViewModel.allowedPages.collectAsState().value,
             onCancel = { screen = Screen.AllowedSources },
             onConfirm = { names ->
                 settingsViewModel.addPages(names)

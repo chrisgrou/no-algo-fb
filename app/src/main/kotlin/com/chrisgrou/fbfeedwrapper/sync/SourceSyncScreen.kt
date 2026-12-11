@@ -6,7 +6,6 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,10 +16,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,12 +41,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
@@ -50,17 +56,18 @@ import androidx.compose.ui.viewinterop.AndroidView
  * isn't actually limited to groups/pages (feed_filter.js matches a post's own first
  * link text either way), so a friends list scans in exactly the same way.
  *
- * An earlier version drove itself through two hardcoded URLs and reported five browser
- * names: www.facebook.com had served an "open in the app" interstitial rather than the
- * list, and the scan dutifully scraped that. Facebook also moves these lists around
- * (followed pages currently sit behind Pages → See all). Letting the user land on the
- * real list first removes the guesswork entirely, and scanning is explicit so what gets
- * captured is never a surprise.
+ * Landing on the real list first (instead of a hardcoded URL) matters because Facebook
+ * moves these lists around and sometimes serves an interstitial instead; scanning is
+ * explicit so what gets captured is never a surprise. The review step separates what
+ * the scan judged to be real sources from what it didn't (with the reason) and from
+ * what is already in the allow-list, so nothing is silently dropped and nothing
+ * already added gets added twice.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun SourceSyncScreen(
+    existing: Set<String>,
     onCancel: () -> Unit,
     onConfirm: (List<String>) -> Unit,
 ) {
@@ -77,7 +84,10 @@ fun SourceSyncScreen(
     LaunchedEffect(result) {
         val pass = result ?: return@LaunchedEffect
         pass.forEach { candidate ->
-            if (collected.none { it.name == candidate.name }) collected.add(candidate)
+            val at = collected.indexOfFirst { it.name.equals(candidate.name, ignoreCase = true) }
+            if (at < 0) collected.add(candidate)
+            // A later, better read of the same row wins over an earlier rejection.
+            else if (!collected[at].ok && candidate.ok) collected[at] = candidate
         }
         bridge.clearResult()
         scanning = false
@@ -89,12 +99,13 @@ fun SourceSyncScreen(
         val web = webViewRef
         if (web != null && web.canGoBack()) web.goBack() else onCancel()
     }
+    BackHandler(enabled = reviewing) { reviewing = false }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(if (reviewing) "Βρέθηκαν ${collected.size}" else "Εισαγωγή πηγών")
+                    Text(if (reviewing) "Έλεγχος αποτελεσμάτων" else "Εισαγωγή πηγών")
                 },
                 navigationIcon = {
                     IconButton(onClick = { if (reviewing) reviewing = false else onCancel() }) {
@@ -106,12 +117,10 @@ fun SourceSyncScreen(
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (reviewing) {
-                ResultList(
+                ReviewList(
                     candidates = collected,
+                    existing = existing,
                     selected = selected,
-                    onToggle = { name ->
-                        if (selected.contains(name)) selected.remove(name) else selected.add(name)
-                    },
                     onConfirm = { onConfirm(selected.toList()) },
                 )
             } else {
@@ -143,7 +152,6 @@ fun SourceSyncScreen(
 
                 SyncControls(
                     scanning = scanning,
-                    scanRounds = progress.scrollRounds,
                     scanFound = progress.found,
                     collectedCount = collected.size,
                     onScan = {
@@ -151,11 +159,16 @@ fun SourceSyncScreen(
                         webViewRef?.evaluateJavascript(AUTO_SYNC_JS, null)
                     },
                     onReview = {
-                        // Pre-tick everything: on a real list page nearly all of it is
-                        // wanted, and unticking the odd stray is less work than ticking
-                        // fifty groups by hand.
+                        // Pre-tick every real source that isn't in the list yet: on a
+                        // real list page nearly all of it is wanted, and unticking the
+                        // odd stray is less work than ticking fifty groups by hand.
+                        val have = existing.map { it.lowercase() }.toSet()
                         selected.clear()
-                        selected.addAll(collected.map { it.name })
+                        selected.addAll(
+                            collected
+                                .filter { it.ok && it.name.lowercase() !in have }
+                                .map { it.name },
+                        )
                         reviewing = true
                     },
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -168,39 +181,53 @@ fun SourceSyncScreen(
 @Composable
 private fun SyncControls(
     scanning: Boolean,
-    scanRounds: Int,
     scanFound: Int,
     collectedCount: Int,
     onScan: () -> Unit,
     onReview: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(Color.Black.copy(alpha = 0.8f))
-            .padding(12.dp),
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
     ) {
-        Text(
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             if (scanning) {
-                "Σάρωση... scroll $scanRounds · βρέθηκαν $scanFound"
+                Text("Σάρωση… βρέθηκαν $scanFound", style = MaterialTheme.typography.titleSmall)
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+                )
+                Text(
+                    "Κυλάω τη λίστα αυτόματα — μην πατήσεις τίποτα.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             } else {
-                "Πήγαινε στη λίστα με τις ομάδες, τις σελίδες ή τους φίλους σου και πάτα " +
-                    "σάρωση — δουλεύει σε οποιαδήποτε τέτοια λίστα του Facebook. " +
-                    "Μαζεμένα μέχρι τώρα: $collectedCount"
-            },
-            color = Color.White,
-        )
-        Row(
-            Modifier.fillMaxWidth().padding(top = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            if (scanning) {
-                CircularProgressIndicator(color = Color.White)
-            } else {
-                TextButton(onClick = onScan) { Text("Σάρωση αυτής της σελίδας") }
-                TextButton(onClick = onReview, enabled = collectedCount > 0) {
-                    Text("Τέλος ($collectedCount)")
+                Text(
+                    if (collectedCount == 0) {
+                        "Άνοιξε μια λίστα (ομάδες, σελίδες ή φίλοι) και πάτα Σάρωση."
+                    } else {
+                        "Συλλέχθηκαν $collectedCount. Σάρωσε κι άλλη λίστα ή πάτα Έλεγχος."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (collectedCount == 0) {
+                        Button(onClick = onScan, modifier = Modifier.weight(1f)) {
+                            Text("Σάρωση αυτής της σελίδας")
+                        }
+                    } else {
+                        OutlinedButton(onClick = onScan, modifier = Modifier.weight(1f)) {
+                            Text("Σάρωση σελίδας")
+                        }
+                        FilledTonalButton(onClick = onReview, modifier = Modifier.weight(1f)) {
+                            Text("Έλεγχος ($collectedCount)")
+                        }
+                    }
                 }
             }
         }
@@ -208,44 +235,127 @@ private fun SyncControls(
 }
 
 @Composable
-private fun ResultList(
+private fun ReviewList(
     candidates: List<SyncCandidate>,
-    selected: List<String>,
-    onToggle: (String) -> Unit,
+    existing: Set<String>,
+    selected: SnapshotStateList<String>,
     onConfirm: () -> Unit,
 ) {
+    val have = remember(existing) { existing.map { it.lowercase() }.toSet() }
+    val fresh = candidates.filter { it.ok && it.name.lowercase() !in have }
+    val already = candidates.filter { it.ok && it.name.lowercase() in have }
+    val rejected = candidates.filter { !it.ok }
+    var showRejected by remember { mutableStateOf(false) }
+
+    fun toggle(name: String) {
+        if (selected.contains(name)) selected.remove(name) else selected.add(name)
+    }
+
     Column(Modifier.fillMaxSize()) {
-        Text(
-            "Ομάδες, σελίδες και άτομα είναι όλα έγκυρα — απλά ξεδιάλεξε ό,τι δεν είναι " +
-                "καθόλου πηγή (η σάρωση πιάνει και στοιχεία μενού).",
-            modifier = Modifier.padding(16.dp),
-        )
-        TextButton(
-            onClick = onConfirm,
-            modifier = Modifier.padding(horizontal = 16.dp),
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Προσθήκη ${selected.size} επιλεγμένων")
+            Text(
+                "Νέες πηγές (${fresh.size})",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = {
+                selected.clear()
+                selected.addAll(fresh.map { it.name })
+            }) { Text("Όλες") }
+            TextButton(onClick = { selected.clear() }) { Text("Καμία") }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(candidates) { candidate ->
-                ListItem(
-                    headlineContent = { Text(candidate.name) },
-                    supportingContent = {
-                        if (candidate.href.isNotBlank()) {
-                            Text(candidate.href, style = MaterialTheme.typography.bodySmall)
-                        }
-                    },
-                    leadingContent = {
-                        Checkbox(
-                            checked = selected.contains(candidate.name),
-                            onCheckedChange = { onToggle(candidate.name) },
-                        )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onToggle(candidate.name) },
+        HorizontalDivider()
+
+        LazyColumn(Modifier.weight(1f)) {
+            if (fresh.isEmpty()) {
+                item {
+                    Text(
+                        "Δεν βρέθηκε τίποτα καινούριο. Αν περίμενες περισσότερα, άνοιξε τη λίστα " +
+                            "των ομάδων/σελίδων σου και σάρωσε ξανά.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+            items(fresh, key = { it.name }) { candidate ->
+                SourceCheckRow(
+                    name = candidate.name,
+                    note = null,
+                    checked = selected.contains(candidate.name),
+                    onToggle = { toggle(candidate.name) },
                 )
+            }
+
+            if (already.isNotEmpty()) {
+                item {
+                    Text(
+                        "${already.size} ήδη στη λίστα σου — δεν θα προστεθούν ξανά.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
+
+            if (rejected.isNotEmpty()) {
+                item {
+                    TextButton(
+                        onClick = { showRejected = !showRejected },
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    ) {
+                        Text("Πιθανώς όχι πηγές (${rejected.size})")
+                        Icon(
+                            if (showRejected) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = null,
+                        )
+                    }
+                }
+                if (showRejected) {
+                    items(rejected, key = { "r:" + it.name }) { candidate ->
+                        SourceCheckRow(
+                            name = candidate.name,
+                            note = candidate.reason,
+                            checked = selected.contains(candidate.name),
+                            onToggle = { toggle(candidate.name) },
+                        )
+                    }
+                }
+            }
+        }
+
+        Surface(tonalElevation = 6.dp, shadowElevation = 8.dp, modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = onConfirm,
+                enabled = selected.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+            ) {
+                Text("Προσθήκη ${selected.size} στη λίστα")
             }
         }
     }
+}
+
+@Composable
+private fun SourceCheckRow(
+    name: String,
+    note: String?,
+    checked: Boolean,
+    onToggle: () -> Unit,
+) {
+    ListItem(
+        headlineContent = { Text(name) },
+        supportingContent = if (!note.isNullOrBlank()) {
+            { Text(note, style = MaterialTheme.typography.bodySmall) }
+        } else {
+            null
+        },
+        leadingContent = {
+            Checkbox(checked = checked, onCheckedChange = { onToggle() })
+        },
+        modifier = Modifier.fillMaxWidth().clickable { onToggle() },
+    )
 }

@@ -6,7 +6,13 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 
 /** One thing the sync script found that might be a group or page the user follows. */
-data class SyncCandidate(val name: String, val href: String)
+data class SyncCandidate(
+    val name: String,
+    val href: String,
+    /** False when the scan itself judged this not to be a source (see [reason]). */
+    val ok: Boolean = true,
+    val reason: String = "",
+)
 
 data class SyncProgress(val scrollRounds: Int, val found: Int)
 
@@ -35,7 +41,12 @@ class SourceSyncBridge {
             val array = JSONArray(json)
             (0 until array.length()).map { i ->
                 val item = array.getJSONObject(i)
-                SyncCandidate(item.optString("name"), item.optString("href"))
+                SyncCandidate(
+                    name = item.optString("name"),
+                    href = item.optString("href"),
+                    ok = item.optBoolean("ok", true),
+                    reason = item.optString("reason"),
+                )
             }
         }.getOrDefault(emptyList())
         _result.value = parsed
