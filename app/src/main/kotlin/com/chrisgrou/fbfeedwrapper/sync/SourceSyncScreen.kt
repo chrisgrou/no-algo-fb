@@ -242,9 +242,9 @@ private fun ReviewList(
     onConfirm: () -> Unit,
 ) {
     val have = remember(existing) { existing.map { it.lowercase() }.toSet() }
-    val fresh = candidates.filter { it.ok && it.name.lowercase() !in have }
-    val already = candidates.filter { it.ok && it.name.lowercase() in have }
-    val rejected = candidates.filter { !it.ok }
+    val fresh = remember(candidates, have) { candidates.filter { it.ok && it.name.lowercase() !in have } }
+    val already = remember(candidates, have) { candidates.filter { it.ok && it.name.lowercase() in have } }
+    val rejected = remember(candidates) { candidates.filter { !it.ok } }
     var showRejected by remember { mutableStateOf(false) }
 
     fun toggle(name: String) {
@@ -281,10 +281,9 @@ private fun ReviewList(
                     )
                 }
             }
-            items(fresh, key = { it.name }) { candidate ->
+            items(fresh, key = { it.name }, contentType = { "row" }) { candidate ->
                 SourceCheckRow(
                     name = candidate.name,
-                    note = null,
                     checked = selected.contains(candidate.name),
                     onToggle = { toggle(candidate.name) },
                 )
@@ -318,8 +317,7 @@ private fun ReviewList(
                     items(rejected, key = { "r:" + it.name }) { candidate ->
                         SourceCheckRow(
                             name = candidate.name,
-                            note = candidate.reason,
-                            checked = selected.contains(candidate.name),
+                                                        checked = selected.contains(candidate.name),
                             onToggle = { toggle(candidate.name) },
                         )
                     }
@@ -342,20 +340,21 @@ private fun ReviewList(
 @Composable
 private fun SourceCheckRow(
     name: String,
-    note: String?,
     checked: Boolean,
     onToggle: () -> Unit,
 ) {
-    ListItem(
-        headlineContent = { Text(name) },
-        supportingContent = if (!note.isNullOrBlank()) {
-            { Text(note, style = MaterialTheme.typography.bodySmall) }
-        } else {
-            null
-        },
-        leadingContent = {
-            Checkbox(checked = checked, onCheckedChange = { onToggle() })
-        },
-        modifier = Modifier.fillMaxWidth().clickable { onToggle() },
-    )
+    // A plain Row: ListItem is noticeably heavier to compose and measure, which
+    // shows when flicking through fifty-odd rows.
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Text(
+            name,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 2,
+            modifier = Modifier.padding(start = 16.dp),
+        )
+    }
 }
