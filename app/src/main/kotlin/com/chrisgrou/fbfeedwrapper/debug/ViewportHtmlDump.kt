@@ -55,6 +55,26 @@ const val DUMP_FILTER_REPORT_JS = """
   var lines = ['ALLOW-LIST: ' + JSON.stringify(allowed), ''];
   var posts = document.querySelectorAll(POST);
   lines.push('POST CONTAINERS FOUND: ' + posts.length);
+  // Every direct child of the feed scroller with its on-screen height: a vertical gap
+  // that survives hiding shows up here as a child with real height, little or no text
+  // and none of the ffw marks, and says which one (index, tag, inline style) to look at.
+  var scr = document.querySelector('[data-type="vscroller"]');
+  if (scr) {
+    lines.push('SCROLLER CHILDREN: ' + scr.children.length);
+    for (var c = 0; c < scr.children.length; c++) {
+      var ch = scr.children[c];
+      var cr = ch.getBoundingClientRect();
+      if (cr.height < 40) continue;
+      lines.push('  child[' + c + '] top=' + Math.round(cr.top) + ' h=' + Math.round(cr.height) +
+        ' textLen=' + (ch.innerText || '').trim().length +
+        ' imgs=' + ch.querySelectorAll('img').length +
+        ' posts=' + ch.querySelectorAll(POST).length +
+        ' hidden=' + ch.getAttribute('data-ffw-hidden') + ' gap=' + ch.getAttribute('data-ffw-gap') +
+        ' hasContent=' + ch.getAttribute('data-ffw-has-content') +
+        ' style="' + (ch.getAttribute('style') || '').substring(0, 80) + '"');
+    }
+  }
+  lines.push('');
   lines.push('AVATARS FOUND: ' + document.querySelectorAll(AV).length);
   lines.push('');
   // Iterates containers, not avatars: posts whose avatar lacks the testid (group
