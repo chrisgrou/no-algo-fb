@@ -78,14 +78,14 @@
   // shape feed_filter.js uses for a post's own wrapper. Shared by applySuggested() and
   // applyPeopleYouMayKnow() below, which only differ in the heading text they match
   // and which attrs they memoize under.
-  function applyHeadingBlock(headingText, checkedAttr, markAttr, enabled) {
+  function applyHeadingBlock(headingTexts, checkedAttr, markAttr, enabled) {
     var newLeaves = document.querySelectorAll('*:not([' + checkedAttr + '])');
     for (var i = 0; i < newLeaves.length; i++) {
       var el = newLeaves[i];
       el.setAttribute(checkedAttr, '1');
       if (el.children.length > 0) continue;
       var text = (el.textContent || '').trim();
-      if (text !== headingText) continue;
+      if (headingTexts.indexOf(text.toLowerCase()) < 0) continue;
 
       var scroller = el.closest(SCROLLER_SELECTOR);
       var node = el;
@@ -99,20 +99,24 @@
     for (var j = 0; j < marked.length; j++) setHidden(marked[j], enabled);
   }
 
+  // Compared lowercased, so a change in capitalization (the real "People You May Know"
+  // heading is title-cased, which an exact-case match once missed entirely) can't break
+  // it again. Only the English texts are confirmed against real captures; the Greek
+  // ones are best guesses at Facebook's Greek wording for the same blocks.
+  var SUGGESTED_HEADINGS = ['suggested for you', 'προτάσεις για εσάς', 'προτεινόμενα για εσάς'];
+  var PEOPLE_HEADINGS = ['people you may know', 'άτομα που μπορεί να γνωρίζετε', 'άτομα που ίσως γνωρίζετε'];
+  var CREATORS_HEADINGS = ['discover more creators to follow'];
+
   function applySuggested(enabled) {
-    applyHeadingBlock('Suggested for you', SUGGESTED_CHECKED_ATTR, SUGGESTED_MARK_ATTR, enabled);
+    applyHeadingBlock(SUGGESTED_HEADINGS, SUGGESTED_CHECKED_ATTR, SUGGESTED_MARK_ATTR, enabled);
   }
 
-  // On-device HTML capture found the real heading text is title-cased —
-  // "People You May Know" — not the sentence-case guess this originally checked
-  // for, so applyHeadingBlock's exact-text comparison never matched and this block
-  // never got marked at all, regardless of the toggle.
   function applyPeopleYouMayKnow(enabled) {
-    applyHeadingBlock('People You May Know', PEOPLE_CHECKED_ATTR, PEOPLE_MARK_ATTR, enabled);
+    applyHeadingBlock(PEOPLE_HEADINGS, PEOPLE_CHECKED_ATTR, PEOPLE_MARK_ATTR, enabled);
   }
 
   function applyCreators(enabled) {
-    applyHeadingBlock('Discover more creators to follow', CREATORS_CHECKED_ATTR, CREATORS_MARK_ATTR, enabled);
+    applyHeadingBlock(CREATORS_HEADINGS, CREATORS_CHECKED_ATTR, CREATORS_MARK_ATTR, enabled);
   }
 
   function apply() {

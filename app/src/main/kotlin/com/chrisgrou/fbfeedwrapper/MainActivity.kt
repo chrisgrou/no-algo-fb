@@ -52,7 +52,6 @@ import com.chrisgrou.fbfeedwrapper.history.HistoryScreen
 import com.chrisgrou.fbfeedwrapper.history.PostHistoryPreferences
 import com.chrisgrou.fbfeedwrapper.media.MediaBridge
 import com.chrisgrou.fbfeedwrapper.media.MediaDownloader
-import com.chrisgrou.fbfeedwrapper.media.MediaLog
 import com.chrisgrou.fbfeedwrapper.nav.NavigationBridge
 import com.chrisgrou.fbfeedwrapper.scroll.ScrollPositionBridge
 import com.chrisgrou.fbfeedwrapper.settings.AllowedSourcesScreen
@@ -205,12 +204,10 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
                 PackageManager.PERMISSION_GRANTED
         ) {
-            MediaLog.log("withStoragePermission requesting permission, SDK_INT=${Build.VERSION.SDK_INT}")
             pendingImageAction = action
             storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             return
         }
-        MediaLog.log("withStoragePermission proceeding directly, SDK_INT=${Build.VERSION.SDK_INT}")
         action()
     }
 
@@ -224,7 +221,6 @@ class MainActivity : ComponentActivity() {
     private fun isRecentDuplicateSave(key: String): Boolean {
         val now = SystemClock.elapsedRealtime()
         if (key == lastSaveKey && now - lastSaveAtMs < DUPLICATE_SAVE_WINDOW_MS) {
-            MediaLog.log("duplicate save ignored")
             Toast.makeText(this, "Η εικόνα αποθηκεύεται ήδη ή μόλις αποθηκεύτηκε", Toast.LENGTH_SHORT).show()
             return true
         }
@@ -237,7 +233,6 @@ class MainActivity : ComponentActivity() {
     // MediaBridge.onImageUrl / MediaDownloader.saveImage.
     private fun saveImage(url: String) = withStoragePermission {
         if (isRecentDuplicateSave(url)) return@withStoragePermission
-        MediaLog.log("saveImage url=" + url.take(80))
         Toast.makeText(this, "Αποθήκευση εικόνας...", Toast.LENGTH_SHORT).show()
         activityScope.launch { reportSaveResult(MediaDownloader.saveImage(this@MainActivity, url)) }
     }
@@ -248,37 +243,23 @@ class MainActivity : ComponentActivity() {
     // MediaBridge.onImageDataUrl / MediaDownloader.saveImageDataUrl.
     private fun saveImageDataUrl(dataUrl: String) = withStoragePermission {
         if (isRecentDuplicateSave("data:${dataUrl.length}:${dataUrl.hashCode()}")) return@withStoragePermission
-        MediaLog.log("saveImageDataUrl length=" + dataUrl.length)
         Toast.makeText(this, "Αποθήκευση εικόνας...", Toast.LENGTH_SHORT).show()
         activityScope.launch { reportSaveResult(MediaDownloader.saveImageDataUrl(this@MainActivity, dataUrl)) }
     }
 
-    // A long-press that found no image, or a blob:/data: resolve that failed inside the
-    // page's own JS — see MediaBridge.onImageResolveFailed / image_save.js's own
-    // comment on why a blob: URL specifically can fail this way (most likely already
-    // revoked by Facebook's own code by the time this runs).
+    // A blob:/data: resolve that failed inside the page's own JS — see
+    // MediaBridge.onImageResolveFailed / image_save.js.
     private fun onImageResolveFailed(reason: String) {
         Toast.makeText(this, "Αποτυχία αποθήκευσης εικόνας: $reason", Toast.LENGTH_LONG).show()
     }
 
-    // The reason, not just pass/fail, until this has actually been confirmed working
-    // on-device — a bare "failed" gives no way to tell a network/CDN problem (see
-    // MediaDownloader's own Referer/Cookie/User-Agent handling) apart from a MediaStore
-    // one, or from the blob: URL case above, without another whole debug round trip.
-    //
-    // Logged via MediaLog now, not evaluateJavascript back into the page's own console:
-    // on-device evidence ruled that path out — image_save.js confirmed the bridge call
-    // itself succeeding every time, yet not one of the corresponding native-side lines
-    // it was supposed to produce ever showed up in a capture. See MediaLog's own
-    // comment for the full reasoning. MediaLog.dump() is read directly by
-    // captureDebugDump() below instead, no WebView round trip involved.
+    // The reason, not just pass/fail, so a network/CDN problem can be told apart from a
+    // MediaStore one.
     private fun reportSaveResult(result: Result<Uri>) {
         if (result.isSuccess) {
-            MediaLog.log("reportSaveResult success uri=${result.getOrNull()}")
             Toast.makeText(this, "Η εικόνα αποθηκεύτηκε στη Συλλογή", Toast.LENGTH_SHORT).show()
         } else {
             val error = result.exceptionOrNull()
-            MediaLog.log("reportSaveResult failed ${error?.javaClass?.simpleName}: ${error?.message}")
             Toast.makeText(
                 this,
                 "Αποτυχία αποθήκευσης εικόνας: ${error?.message}",
@@ -302,11 +283,7 @@ class MainActivity : ComponentActivity() {
             web.evaluateJavascript(DUMP_NAV_REPORT_JS) { navResult ->
                 val navReport = runCatching { JSONTokener(navResult).nextValue() as String }
                     .getOrNull().orEmpty()
-                // Read directly, not through the WebView at all — see MediaLog's own
-                // comment on why the previous attempt at this (evaluateJavascript back
-                // into the page's own console) turned out to be unreliable.
-                val mediaLog = MediaLog.dump().let { if (it.isBlank()) "" else "===== MEDIA LOG =====\n\n$it" }
-                val report = listOf(filterReport, navReport, mediaLog).filter { it.isNotBlank() }.joinToString("\n\n")
+                val report = listOf(filterReport, navReport).filter { it.isNotBlank() }.joinToString("\n\n")
                 web.evaluateJavascript(DUMP_VIEWPORT_HTML_JS) { htmlResult ->
                     val html = runCatching { JSONTokener(htmlResult).nextValue() as String }
                         .getOrNull().orEmpty()
