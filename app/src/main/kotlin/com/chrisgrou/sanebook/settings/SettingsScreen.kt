@@ -14,6 +14,8 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Mood
+import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,6 +51,8 @@ fun SettingsScreen(
     val sources by sourcesViewModel.sources.collectAsState()
     val theme by sourcesViewModel.theme.collectAsState()
     val commentSort by sourcesViewModel.commentSort.collectAsState()
+    val emojiReactions by sourcesViewModel.emojiReactions.collectAsState()
+    val leftHanded by sourcesViewModel.leftHanded.collectAsState()
     val updateState by updateViewModel.state.collectAsState()
 
     BackHandler(onBack = onBack)
@@ -101,6 +105,36 @@ fun SettingsScreen(
                     }
                 },
                 leadingContent = { Icon(Icons.Filled.SwapVert, contentDescription = null) },
+            )
+            ListItem(
+                headlineContent = { Text("Εικονίδια αντιδράσεων") },
+                supportingContent = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(false to "Επίπεδα", true to "Emoji").forEach { (emoji, label) ->
+                            FilterChip(
+                                selected = emoji == emojiReactions,
+                                onClick = { sourcesViewModel.setEmojiReactions(emoji) },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                },
+                leadingContent = { Icon(Icons.Filled.Mood, contentDescription = null) },
+            )
+            ListItem(
+                headlineContent = { Text("Χέρι που κρατάς το κινητό") },
+                supportingContent = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(true to "Αριστερό", false to "Δεξί").forEach { (left, label) ->
+                            FilterChip(
+                                selected = left == leftHanded,
+                                onClick = { sourcesViewModel.setLeftHanded(left) },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                },
+                leadingContent = { Icon(Icons.Filled.PanTool, contentDescription = null) },
             )
             ListItem(
                 headlineContent = { Text("Έλεγχος για ενημερώσεις") },

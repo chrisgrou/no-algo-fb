@@ -1,5 +1,6 @@
 package com.chrisgrou.sanebook
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -16,7 +17,7 @@ import com.chrisgrou.sanebook.feed.PostBody
 import com.chrisgrou.sanebook.feed.PostComment
 import com.chrisgrou.sanebook.feed.PostDivider
 import com.chrisgrou.sanebook.feed.PostItem
-import com.chrisgrou.sanebook.feed.PostPreview
+import com.chrisgrou.sanebook.feed.PostActions
 import com.chrisgrou.sanebook.feed.ReplyBar
 import com.chrisgrou.sanebook.feed.SortRow
 import com.chrisgrou.sanebook.sources.FeedLayout
@@ -108,19 +109,14 @@ class ScreenshotTest {
     fun feedDark() = shoot("feed-dark", dark = true) { Feed(FeedLayout.Large) }
 
     @Test
-    fun preview() = shoot("preview") {
-        Feed(FeedLayout.Large)
-        PostPreview(
-            post = posts[0],
-            byAuthor = false,
-            isListed = true,
-            onDismiss = {},
-            onOpen = {},
-            onOpenSource = {},
-            onOpenLink = {},
-            onOpenMedia = { _, _ -> },
-            onOpenShared = {},
-        )
+    fun held() = shoot("held") {
+        Column {
+            FeedTopBar(FeedView.Following, FeedLayout.Large, {}, {}, {}, {}, {})
+            Box {
+                PostItem(posts[0], onOpen = {}, onOpenLink = {}, onOpenMedia = { _, _ -> }, onOpenSource = {})
+                PostActions(posts[0], true, {}, {}, {}, {}, {})
+            }
+        }
     }
 
     @Test
@@ -137,7 +133,7 @@ class ScreenshotTest {
                     CommentRow(comment("c", "Ελένη Τ.", "Πόσο κόστισαν όλα μαζί, αν επιτρέπεται;"), 0, 0),
                 ).forEach { CommentItem(it, {}, {}, {}, { _, _ -> }) }
             }
-            ReplyBar {}
+            ReplyBar("", {}, "Laura M.", {}, false, null, {}, {}, null, {})
         }
     }
 }

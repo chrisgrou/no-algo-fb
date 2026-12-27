@@ -116,7 +116,7 @@ fun PostItem(
         BodyContent(post.body, fullText, onOpen, onLongPress, onOpenLink, onOpenMedia)
         post.shared?.let { SharedPost(it, fullText, onOpenShared, onLongPress, onOpenLink, onOpenMedia, onOpenSource) }
         // The open post has the count over its comments.
-        if (onOpen != null || post.myReaction != null) PostFooter(post, showComments = onOpen != null)
+        if (onOpen != null || post.myReaction != null || LocalInteractions.current != null) PostFooter(post, showComments = onOpen != null)
     }
 }
 
@@ -331,7 +331,7 @@ private fun CompactPost(
                     )
                     Footnote((post.comments ?: 0).toString())
                 }
-                MyReaction(post.myReaction, 18.dp)
+                MyReaction(post.id, post.myReaction, 18.dp)
             }
         }
         val media = post.body.media.ifEmpty { post.shared?.media.orEmpty() }
@@ -422,7 +422,7 @@ fun PostMenu(
     }
 }
 
-private fun shareLink(context: Context, url: String) {
+fun shareLink(context: Context, url: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
     context.startActivity(Intent.createChooser(send, null))
 }
@@ -721,7 +721,7 @@ private fun PostFooter(post: FeedPost, showComments: Boolean) {
                 )
             }
         }
-        MyReaction(post.myReaction, 22.dp)
+        MyReaction(post.id, post.myReaction, 22.dp)
     }
 }
 

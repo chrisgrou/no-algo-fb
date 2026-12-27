@@ -14,11 +14,13 @@ The two install side by side and update from separate releases.
   page downloads for itself.
 - `feed/FeedScreen.kt` draws them. Three views: the allow-list (default), everything
   followed, and Facebook's own home feed. Two layouts: large pictures (default) and a list.
-- `feed/Preview.kt` shows a held post or comment whole, over the screen it was held on.
+- `feed/Actions.kt` is the small card of actions beside a held post or comment.
 - `feed/PostScreen.kt` shows a post with its comments, which `feed/CommentsController.kt`
   reads the same way from the post's own page. Videos play in `feed/VideoPlayer.kt`.
 - `feed/SourceScreen.kt` shows the posts of one group, page or person.
-- `web/PostWebScreen.kt` opens Facebook's own page, for liking and commenting.
+- `feed/Interactions.kt` reacts and comments by pressing Facebook's own buttons on the
+  post's page out of sight. Success is only Facebook's answer to the request that follows.
+- `web/PostWebScreen.kt` opens Facebook's own page, for what the app doesn't do.
 
 When Facebook changes its data and posts stop loading, "Αποστολή διαγνωστικών" in the
 settings shares the shape of what arrived, which is what `feed_reader.js` has to match.

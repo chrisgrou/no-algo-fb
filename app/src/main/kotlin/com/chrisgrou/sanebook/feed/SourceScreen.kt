@@ -61,10 +61,11 @@ fun SourceScreen(
     onOpenLink: (String) -> Unit,
     onOpenMedia: (FeedPost, List<FeedMedia>, FeedMedia) -> Unit,
     onSendDiagnostics: () -> Unit,
+    onCompose: (FeedPost) -> Unit,
 ) {
     val sources by sourcesViewModel.sources.collectAsState()
     val layout by sourcesViewModel.layout.collectAsState()
-    var preview by remember { mutableStateOf<FeedPost?>(null) }
+    var held by remember { mutableStateOf<String?>(null) }
     val posts = controller.posts
     val status = controller.status
     val listState = controller.fullListState
@@ -134,18 +135,31 @@ fun SourceScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                     items(posts, key = { it.id }, contentType = { it.body.media.size.coerceAtMost(4) }) { post ->
-                        PostItem(
-                            post = post,
-                            layout = layout,
-                            onLongPress = { preview = post },
-                            // In a group the interesting name is who wrote, not the group again.
-                            byAuthor = true,
-                            onOpenShared = onOpenPost,
-                            onOpen = { onOpenPost(post) },
-                            onOpenSource = { if (it.url != source.url) onOpenSource(it) },
-                            onOpenLink = onOpenLink,
-                            onOpenMedia = { media, tapped -> onOpenMedia(post, media, tapped) },
-                        )
+                        Box {
+                            PostItem(
+                                post = post,
+                                layout = layout,
+                                onLongPress = { held = post.id },
+                                // In a group the interesting name is who wrote, not the group again.
+                                byAuthor = true,
+                                onOpenShared = onOpenPost,
+                                onOpen = { onOpenPost(post) },
+                                onOpenSource = { if (it.url != source.url) onOpenSource(it) },
+                                onOpenLink = onOpenLink,
+                                onOpenMedia = { media, tapped -> onOpenMedia(post, media, tapped) },
+                            )
+                            if (held == post.id) {
+                                PostActions(
+                                    post = post,
+                                    isListed = null,
+                                    onDismiss = { held = null },
+                                    onOpen = { onOpenPost(post) },
+                                    onOpenSource = { if (it.url != source.url) onOpenSource(it) },
+                                    onOpenLink = onOpenLink,
+                                    onCompose = { onCompose(post) },
+                                )
+                            }
+                        }
                         PostDivider(layout)
                     }
                     item(key = "footer", contentType = "footer") {
@@ -165,20 +179,6 @@ fun SourceScreen(
                 }
             }
         }
-    }
-
-    preview?.let { post ->
-        PostPreview(
-            post = post,
-            byAuthor = true,
-            isListed = null,
-            onDismiss = { preview = null },
-            onOpen = { onOpenPost(post) },
-            onOpenShared = onOpenPost,
-            onOpenSource = { if (it.url != source.url) onOpenSource(it) },
-            onOpenLink = onOpenLink,
-            onOpenMedia = { media, tapped -> onOpenMedia(post, media, tapped) },
-        )
     }
 }
 

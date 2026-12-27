@@ -86,6 +86,7 @@ fun FeedScreen(
     onOpenSources: () -> Unit,
     onLogin: () -> Unit,
     onSearch: () -> Unit,
+    onCompose: (FeedPost) -> Unit,
 ) {
     val sources by sourcesViewModel.sources.collectAsState()
     val layout by sourcesViewModel.layout.collectAsState()
@@ -154,7 +155,8 @@ fun FeedScreen(
         }
     }
 
-    var preview by remember { mutableStateOf<FeedPost?>(null) }
+    // The post whose actions are showing.
+    var held by remember { mutableStateOf<String?>(null) }
     val pull = rememberPullToRefreshState()
     if (pull.isRefreshing) {
         LaunchedEffect(Unit) { controller.refresh() }
@@ -207,19 +209,34 @@ fun FeedScreen(
                             contentType = { _, post -> post.body.media.size.coerceAtMost(4) },
                         ) { index, post ->
                             if (index == seenFrom && index > 0) SeenDivider()
-                            PostItem(
-                                post = post,
-                                layout = layout,
-                                onOpen = { onOpenPost(post) },
-                                onLongPress = { preview = post },
-                                onOpenSource = onOpenSource,
-                                onOpenLink = onOpenLink,
-                                onOpenMedia = { media, tapped -> onOpenMedia(post, media, tapped) },
-                                isListed = post.source in listed,
-                                onOpenShared = onOpenPost,
-                                onAdd = { changeSource(post.source, add = true) },
-                                onRemove = { changeSource(post.source, add = false) },
-                            )
+                            Box {
+                                PostItem(
+                                    post = post,
+                                    layout = layout,
+                                    onOpen = { onOpenPost(post) },
+                                    onLongPress = { held = post.id },
+                                    onOpenSource = onOpenSource,
+                                    onOpenLink = onOpenLink,
+                                    onOpenMedia = { media, tapped -> onOpenMedia(post, media, tapped) },
+                                    isListed = post.source in listed,
+                                    onOpenShared = onOpenPost,
+                                    onAdd = { changeSource(post.source, add = true) },
+                                    onRemove = { changeSource(post.source, add = false) },
+                                )
+                                if (held == post.id) {
+                                    PostActions(
+                                        post = post,
+                                        isListed = post.source in listed,
+                                        onDismiss = { held = null },
+                                        onOpen = { onOpenPost(post) },
+                                        onOpenSource = onOpenSource,
+                                        onOpenLink = onOpenLink,
+                                        onCompose = { onCompose(post) },
+                                        onAdd = { changeSource(post.source, add = true) },
+                                        onRemove = { changeSource(post.source, add = false) },
+                                    )
+                                }
+                            }
                             PostDivider(layout)
                         }
                         item(contentType = "footer") {
@@ -236,22 +253,6 @@ fun FeedScreen(
                 PullToRefreshContainer(pull, Modifier.align(Alignment.TopCenter))
             }
         }
-    }
-
-    preview?.let { post ->
-        PostPreview(
-            post = post,
-            byAuthor = false,
-            isListed = post.source in listed,
-            onDismiss = { preview = null },
-            onOpen = { onOpenPost(post) },
-            onOpenShared = onOpenPost,
-            onOpenSource = onOpenSource,
-            onOpenLink = onOpenLink,
-            onOpenMedia = { media, tapped -> onOpenMedia(post, media, tapped) },
-            onAdd = { changeSource(post.source, add = true) },
-            onRemove = { changeSource(post.source, add = false) },
-        )
     }
 }
 

@@ -1,6 +1,31 @@
 package com.chrisgrou.sanebook.feed
 
 import androidx.activity.compose.BackHandler
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -13,7 +38,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -55,8 +79,7 @@ private const val MAX_INDENT = 2
 // Up to this many replies open by themselves.
 private const val AUTO_REPLIES = 3
 
-/** One post with its comments. Reading only: liking and answering happen on Facebook's
- *  own page, a tap away at the bottom. */
+/** One post with its comments, and the box to answer in. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PostScreen(
@@ -71,12 +94,27 @@ fun PostScreen(
     onOpenLink: (String) -> Unit,
     onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
     onSendDiagnostics: () -> Unit,
+    /** Opened to write: the box takes the keyboard. */
+    compose: Boolean = false,
 ) {
     val post = controller.post
     val rows = controller.rows
     val status = controller.status
     val listState = controller.listState
-    var held by remember { mutableStateOf<PostComment?>(null) }
+    var held by remember { mutableStateOf<String?>(null) }
+    val interactions = LocalInteractions.current
+    val box = remember { FocusRequester() }
+    var wantsBox by remember { mutableStateOf(compose) }
+    LaunchedEffect(wantsBox) {
+        if (wantsBox) {
+            box.requestFocus()
+            wantsBox = false
+        }
+    }
+    fun replyTo(comment: PostComment) {
+        controller.replyTo = comment
+        wantsBox = true
+    }
 
     BackHandler(onBack = onBack)
 
@@ -120,17 +158,35 @@ fun PostScreen(
                 },
             )
         },
-        bottomBar = { post.url?.let { url -> ReplyBar(onClick = { onOpenLink(url) }) } },
+        bottomBar = {
+            post.url?.let { url ->
+                ReplyBar(
+                    text = controller.draft,
+                    onText = { controller.draft = it },
+                    replyingTo = controller.replyTo?.body?.author,
+                    onCancelReply = { controller.replyTo = null },
+                    sending = controller.sending,
+                    error = controller.sendError,
+                    onSend = { interactions?.send(controller) },
+                    onOpenOnFacebook = { onOpenLink(url) },
+                    reaction = interactions?.reactionTo(post.id, post.myReaction) ?: post.myReaction,
+                    onReact = { interactions?.react(post, null, it, controller) },
+                    focus = box,
+                )
+            }
+        },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             HiddenPage(
                 controller.webView,
                 loading = status == FeedStatus.Loading || status == FeedStatus.LoadingMore ||
+                    controller.pending > 0 ||
                     controller.loadingReplies.isNotEmpty(),
             )
             Surface(Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     item(key = "post", contentType = "post") {
+                      Box {
                         PostItem(
                             post = post,
                             fullText = true,
@@ -139,7 +195,26 @@ fun PostScreen(
                             onOpenLink = onOpenLink,
                             onOpenMedia = onOpenMedia,
                             onOpenShared = onOpenPost,
+                            onLongPress = { held = post.id },
                         )
+                        if (held == post.id) {
+                            PostActions(
+                                post = post,
+                                isListed = isListed,
+                                onDismiss = { held = null },
+                                onOpen = {},
+                                onOpenSource = onOpenSource,
+                                onOpenLink = onOpenLink,
+                                onCompose = {
+                                    controller.replyTo = null
+                                    wantsBox = true
+                                },
+                                onAdd = onAdd,
+                                onRemove = onRemove,
+                                open = controller,
+                            )
+                        }
+                      }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                     // Nothing to count or order where there are none.
@@ -149,7 +224,25 @@ fun PostScreen(
                         }
                     }
                     items(rows, key = { it.comment.id }, contentType = { "comment" }) { row ->
-                        CommentItem(row, { held = row.comment }, onOpenSource, onOpenLink, onOpenMedia)
+                        Box {
+                            CommentItem(
+                                row,
+                                { held = row.comment.id },
+                                onOpenSource,
+                                onOpenLink,
+                                onOpenMedia,
+                                onReply = { replyTo(row.comment) },
+                            )
+                            if (held == row.comment.id) {
+                                CommentActions(
+                                    row.comment,
+                                    controller,
+                                    { held = null },
+                                    onOpenSource,
+                                    onReply = { replyTo(row.comment) },
+                                )
+                            }
+                        }
                         if (row.hiddenReplies in 1..AUTO_REPLIES) {
                             LaunchedEffect(row.comment.id) { controller.autoLoadReplies(row.comment.id) }
                         }
@@ -168,10 +261,6 @@ fun PostScreen(
                 }
             }
         }
-    }
-
-    held?.let { comment ->
-        CommentPreview(comment, { held = null }, onOpenSource, onOpenLink, onOpenMedia)
     }
 }
 
@@ -225,15 +314,30 @@ internal fun CommentItem(
     onOpenSource: (PostSource) -> Unit,
     onOpenLink: (String) -> Unit,
     onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
+    onReply: () -> Unit = {},
 ) {
     val comment = row.comment
     val author = comment.body.authorSource()
     val openAuthor = Modifier.clickable(enabled = author != null) { author?.let(onOpenSource) }
     val depth = row.depth.coerceAtMost(MAX_INDENT)
     val line = MaterialTheme.colorScheme.outlineVariant
+    // Sliding a comment to the right answers it.
+    var slid by remember { mutableFloatStateOf(0f) }
+    val reply by rememberUpdatedState(onReply)
+    val far = with(LocalDensity.current) { 56.dp.toPx() }
     Row(
         Modifier
             .fillMaxWidth()
+            .pointerInput(comment.id) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (slid >= far) reply()
+                        slid = 0f
+                    },
+                    onDragCancel = { slid = 0f },
+                ) { _, amount -> slid = (slid + amount).coerceIn(0f, far * 1.3f) }
+            }
+            .offset { IntOffset(slid.roundToInt(), 0) }
             .pressable(onTap = null, onHold = onHold)
             // The line beside a reply, saying whose thread it belongs to.
             .drawBehind {
@@ -271,7 +375,7 @@ internal fun CommentItem(
                         maxLines = 1,
                     )
                 }
-                MyReaction(comment.myReaction, 18.dp)
+                MyReaction(comment.id, comment.myReaction, 18.dp)
             }
             if (comment.body.text.isNotBlank()) {
                 PostText(
@@ -293,28 +397,107 @@ internal fun CommentItem(
     }
 }
 
-/** Looks like the place to write in; writing still happens on Facebook's page. */
+/** Where a comment or a reply is written, with the post's reaction beside it. */
 @Composable
-internal fun ReplyBar(onClick: () -> Unit) {
+internal fun ReplyBar(
+    text: String,
+    onText: (String) -> Unit,
+    replyingTo: String?,
+    onCancelReply: () -> Unit,
+    sending: Boolean,
+    error: String?,
+    onSend: () -> Unit,
+    onOpenOnFacebook: () -> Unit,
+    reaction: Int?,
+    onReact: (Int?) -> Unit,
+    focus: FocusRequester = remember { FocusRequester() },
+) {
+    var picking by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp) {
-        Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                "Σχόλιο στο Facebook…",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable(onClick = onClick)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            )
-            IconButton(onClick = onClick) {
-                Icon(Icons.Outlined.ThumbUp, contentDescription = "Αντίδραση στο Facebook")
+        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
+            if (picking) {
+                Box(Modifier.padding(horizontal = 6.dp)) {
+                    ReactionRow(reaction) {
+                        picking = false
+                        onReact(it)
+                    }
+                }
+            }
+            AnimatedVisibility(replyingTo != null) {
+                Row(Modifier.padding(start = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Απάντηση σε ${replyingTo.orEmpty()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onCancelReply) {
+                        Icon(Icons.Filled.Close, contentDescription = "Ακύρωση απάντησης")
+                    }
+                }
+            }
+            if (error != null) {
+                Row(Modifier.padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onOpenOnFacebook) { Text("Facebook") }
+                }
+            }
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                BasicTextField(
+                    value = text,
+                    onValueChange = onText,
+                    enabled = !sending,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    maxLines = 5,
+                    modifier = Modifier.weight(1f).focusRequester(focus),
+                    decorationBox = { field ->
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .heightIn(min = 44.dp)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                        ) {
+                            if (text.isEmpty()) {
+                                Text(
+                                    if (replyingTo == null) "Γράψε σχόλιο…" else "Γράψε απάντηση…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            field()
+                        }
+                    },
+                )
+                when {
+                    sending -> Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    }
+                    text.isNotBlank() || replyingTo != null -> IconButton(onClick = onSend, enabled = text.isNotBlank()) {
+                        Icon(Icons.Filled.Send, contentDescription = "Αποστολή")
+                    }
+                    else -> IconButton(onClick = { picking = !picking }) {
+                        val mine = reaction?.let { Reaction.entries.getOrNull(it) }
+                        if (mine != null) {
+                            ReactionIcon(mine, 26.dp)
+                        } else {
+                            Icon(Icons.Outlined.ThumbUp, contentDescription = "Αντίδραση")
+                        }
+                    }
+                }
             }
         }
     }

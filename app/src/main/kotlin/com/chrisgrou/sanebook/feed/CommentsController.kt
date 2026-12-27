@@ -15,6 +15,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val FIRST_TIMEOUT_MS = 30_000L
@@ -25,6 +27,8 @@ private const val NUDGE_EVERY_MS = 3_000L
 private const val POLL_MS = 200L
 private const val SETTLE_MS = 1_000L
 private const val ORDER_ATTEMPTS = 6
+private const val ACTION_PAGE_TIMEOUT_MS = 25_000L
+private const val ACTION_TIMEOUT_MS = 60_000L
 
 /**
  * Loads one post's own page out of sight and holds the comments read from it. Exists from
@@ -45,12 +49,22 @@ class CommentsController(context: Context, val post: FeedPost, initialSort: Comm
     var failedReplies by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    /** What is being written under this post, and to whom; kept while the screen is. */
+    var draft by mutableStateOf("")
+    var replyTo by mutableStateOf<PostComment?>(null)
+    var sending by mutableStateOf(false)
+    var sendError by mutableStateOf<String?>(null)
+
+    /** Actions on the page not yet over. */
+    var pending by mutableStateOf(0)
+
     val listState = LazyListState()
     val webView = createPageReader(context, handleComments = ::receive, post = post, handleLogin = ::loginNeeded)
 
     private val comments = LinkedHashMap<String, PostComment>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
+    private val acting = Mutex()
 
     // Few enough to open unasked. One at a time and only for comments that come on screen:
     // each is a request to Facebook, and a long discussion would fire dozens at once.
@@ -141,6 +155,25 @@ class CommentsController(context: Context, val post: FeedPost, initialSort: Comm
         } != null
         if (!arrived) failedReplies = failedReplies + commentId
         loadingReplies = loadingReplies - commentId
+    }
+
+    /** Runs one of feed_reader.js's actions, one at a time, and says how it ended. */
+    suspend fun perform(call: String): String = acting.withLock {
+        // The page first, and not while its comment order is being switched.
+        withTimeoutOrNull(ACTION_PAGE_TIMEOUT_MS) {
+            while (status == FeedStatus.Loading || !ordered && comments.isNotEmpty()) delay(POLL_MS)
+        }
+        if (status == FeedStatus.NeedsLogin) return@withLock "failed:login"
+        val started = ask(call)
+        if (started != "started") return@withLock "failed:$started"
+        var state = "working"
+        withTimeoutOrNull(ACTION_TIMEOUT_MS) {
+            while (state == "working") {
+                delay(POLL_MS)
+                state = ask("state()")
+            }
+        }
+        state
     }
 
     fun diagnose(onResult: (String) -> Unit) = webView.callReader("diagnose()") {

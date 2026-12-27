@@ -537,6 +537,42 @@
 
   function isGraphql(url) { return /\/api\/graphql/.test(String(url)); }
 
+  // Facebook's answers to the requests that react and comment, counted by kind.
+  var answers = { react: { ok: 0, failed: 0 }, comment: { ok: 0, failed: 0 } };
+
+  function mutationIn(body) {
+    var name = null;
+    safely(function () {
+      if (!body) return;
+      if (typeof body === 'string') name = new URLSearchParams(body).get('fb_api_req_friendly_name');
+      else if (body.get) name = body.get('fb_api_req_friendly_name');
+    });
+    if (!name || !/Mutation$/.test(name)) return null;
+    if (/FeedbackReact/.test(name)) return 'react';
+    return /CreateComment|CommentCreate/.test(name) ? 'comment' : null;
+  }
+
+  function answered(kind, status, text) {
+    var ok = status === 200 && !/"errors"\s*:\s*\[/.test(text || '');
+    answers[kind][ok ? 'ok' : 'failed']++;
+  }
+
+  var nativeSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function (body) {
+    var kind = mutationIn(body);
+    if (kind) {
+      this.addEventListener('loadend', function () {
+        var xhr = this;
+        safely(function () {
+          var text = xhr.responseType === '' || xhr.responseType === 'text'
+            ? xhr.responseText : JSON.stringify(xhr.response);
+          answered(kind, xhr.status, text);
+        });
+      });
+    }
+    return nativeSend.apply(this, arguments);
+  };
+
   var open = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (method, url) {
     if (isGraphql(url)) {
@@ -555,6 +591,12 @@
   var nativeFetch = window.fetch;
   window.fetch = function (input) {
     var promise = nativeFetch.apply(this, arguments);
+    var kind = mutationIn(arguments[1] && arguments[1].body);
+    if (kind) {
+      promise.then(function (response) {
+        return response.clone().text().then(function (text) { answered(kind, response.status, text); });
+      }).catch(function () { answered(kind, 0, ''); });
+    }
     if (isGraphql(input && input.url ? input.url : input)) {
       promise.then(function (response) { return response.clone().text(); }).then(function (text) {
         safely(function () { stats.graphql++; ingest(text); });
@@ -653,7 +695,286 @@
     else if (attemptsLeft > 0) setTimeout(function () { pickOrder(name, attemptsLeft - 1); }, 100);
   }
 
+  // ---- Reacting and writing, by pressing Facebook's own buttons on the post's page.
+  // Every step refuses when it can't tell which button is meant: pressing the wrong one
+  // would react or write somewhere else. Success is only Facebook's answer to the request
+  // the press sends.
+
+  var REACTION_NAMES = [/^(like|μου αρέσει)$/i, /^(love|υπέροχο)$/i, /^(care|νοιάζομαι)$/i,
+    /^(haha|χαχα)$/i, /^(wow|ουάου)$/i, /^(sad|λυπάμαι)$/i, /^(angry|έξαλλος.*)$/i];
+  var REMOVES = /^(remove|αφαίρεση|κατάργηση)\s+/i;
+  var REPLY_BUTTON = /^(reply|απάντηση|απαντήστε)$/i;
+  var COMMENT_BOX = /comment|σχόλι|σχολί/i;
+  var REPLY_BOX = /reply|απάντ|απαντ/i;
+  var SEND_BUTTON = /^(comment|post comment|reply|post|σχόλιο|δημοσίευση|δημοσίευση σχολίου|απάντηση)$/i;
+  var OPENS_BOX = /^(comment|leave a comment|σχόλιο|σχολιάστε)$/i;
+
+  var action = 'idle';
+
+  function labelOf(element) {
+    return (element.getAttribute('aria-label') || buttonText(element)).trim();
+  }
+
+  function all(root, selector) { return Array.prototype.slice.call(root.querySelectorAll(selector)); }
+
+  function shown(element) { return element.getClientRects().length > 0; }
+
+  function reactionOf(text) {
+    var name = text.replace(REMOVES, '');
+    for (var i = 0; i < REACTION_NAMES.length; i++) if (REACTION_NAMES[i].test(name)) return i;
+    return -1;
+  }
+
+  function linkedComment(anchor) {
+    var link = commentLink(anchor.href);
+    return link && (link.reply || link.comment);
+  }
+
+  // The article Facebook draws one comment in.
+  function articleOf(key) {
+    var anchors = all(document, '[role="article"] a[href*="comment_id="]');
+    for (var i = 0; i < anchors.length; i++) {
+      if (linkedComment(anchors[i]) === key) return anchors[i].closest('[role="article"]');
+    }
+    return null;
+  }
+
+  // A post's article holds its comments', so links to comments don't tell them apart. What
+  // does is the label, or a "Reply" of its own.
+  function isInComment(element) {
+    var article = element.closest('[role="article"]');
+    if (!article) return false;
+    return /^(comment|reply|σχόλιο|απάντηση)/i.test(article.getAttribute('aria-label') || '') ||
+      all(article, '[role="button"]').some(function (button) {
+        return button.closest('[role="article"]') === article && REPLY_BUTTON.test(labelOf(button));
+      });
+  }
+
+  // A permalink often opens as a dialog over the group or page, which has its own buttons.
+  function scope() {
+    var dialogs = all(document, '[role="dialog"]').filter(function (dialog) {
+      return shown(dialog) && dialog.querySelector('[role="button"], [role="textbox"]') &&
+        dialog.querySelector('[role="article"], [role="textbox"]');
+    });
+    return dialogs.length === 1 ? dialogs[0] : document;
+  }
+
+  var POST_LINK = /\/(posts|permalink|videos|photos?|reel)[\/.]|story_fbid=|[?&]fbid=|[?&]v=/;
+
+  // What tells this post's links from another's.
+  function marksOfPost() {
+    var marks = [WANTED.id];
+    safely(function () {
+      var url = new URL(WANTED.url);
+      ['story_fbid', 'fbid', 'v'].forEach(function (name) { marks.push(url.searchParams.get(name)); });
+      marks.push(url.pathname.replace(/\/$/, '').split('/').pop());
+    });
+    return marks.filter(function (mark) { return mark && mark.length > 6 && !/\.php$/.test(mark); });
+  }
+
+  // Whether the nearest links to a post around [element] are to the wanted one: true, false,
+  // or null when there are none to go by.
+  function besideWanted(element, marks) {
+    for (var node = element.parentElement; node && node !== document.body; node = node.parentElement) {
+      var links = all(node, 'a[href]').map(function (anchor) { return anchor.href; });
+      if (links.some(function (href) { return marks.some(function (mark) { return href.indexOf(mark) >= 0; }); })) {
+        return true;
+      }
+      if (links.some(function (href) { return POST_LINK.test(href) && href.indexOf('comment_id=') < 0; })) {
+        return false;
+      }
+    }
+    return null;
+  }
+
+  // The one candidate that belongs to the wanted post, or nothing: a wrong press is worse
+  // than none.
+  function ofWantedPost(candidates) {
+    var marks = marksOfPost();
+    var sure = candidates.filter(function (c) { return besideWanted(c, marks) === true; });
+    if (sure.length === 1) return sure[0];
+    if (!sure.length && candidates.length === 1 && besideWanted(candidates[0], marks) === null) return candidates[0];
+    return null;
+  }
+
+  // The button that says and toggles the user's reaction.
+  function reactButton(key) {
+    var root = key ? articleOf(key) : scope();
+    if (!root) return null;
+    var buttons = all(root, '[role="button"]').filter(function (button) {
+      var text = labelOf(button);
+      if (!shown(button) || button.closest('[role="toolbar"]')) return false;
+      var reaction = reactionOf(text);
+      // Unreacted it says "Like"; reacted, "Remove Love" and the like.
+      if (!(REMOVES.test(text) ? reaction >= 0 : reaction === 0)) return false;
+      // In a comment, its own article only: replies nest inside.
+      return key ? button.closest('[role="article"]') === root : !isInComment(button);
+    });
+    return key ? (buttons[0] || null) : ofWantedPost(buttons);
+  }
+
+  function hover(element) {
+    var box = element.getBoundingClientRect();
+    var at = { bubbles: true, cancelable: true, view: window, pointerType: 'mouse',
+      clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+    ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove'].forEach(function (type) {
+      var Kind = type.indexOf('pointer') === 0 && window.PointerEvent ? window.PointerEvent : MouseEvent;
+      element.dispatchEvent(new Kind(type, at));
+    });
+  }
+
+  // Tries until it gives something, for as long as a slow page may take.
+  function waitFor(find, timeoutMs, then, otherwise, meanwhile) {
+    var waited = 0;
+    (function look() {
+      var found = null;
+      safely(function () { found = find(); });
+      if (found) { safely(function () { then(found); }); return; }
+      waited += 250;
+      if (waited > timeoutMs) { otherwise(); return; }
+      if (meanwhile && waited % 2000 === 0) safely(meanwhile);
+      setTimeout(look, 250);
+    })();
+  }
+
+  // Presses something and waits for Facebook to answer the request that follows.
+  function confirm(kind, press, timeoutMs) {
+    var before = { ok: answers[kind].ok, failed: answers[kind].failed };
+    press();
+    waitFor(function () {
+      if (answers[kind].failed > before.failed) return 'failed:refused';
+      return answers[kind].ok > before.ok ? 'done' : null;
+    }, timeoutMs, function (result) { action = result; }, function () { action = 'unconfirmed'; });
+  }
+
+  // Further comments are on their way only when asked for.
+  function lookFurther() { window.__ffwFeed.moreComments(); }
+
+  function react(key, wanted) {
+    waitFor(function () { return reactButton(key); }, 12000, function (button) {
+      var text = labelOf(button);
+      var current = REMOVES.test(text) ? reactionOf(text) : -1;
+      if (wanted < 0) {
+        if (current < 0) { action = 'done'; return; }
+        confirm('react', function () { button.click(); }, 10000);
+        return;
+      }
+      if (wanted === current) { action = 'done'; return; }
+      if (wanted === 0 && current < 0) {
+        confirm('react', function () { button.click(); }, 10000);
+        return;
+      }
+      // The others are in a row that appears on hovering; only what is new there counts.
+      var before = new Set(all(document, '[role="button"]'));
+      var opener = all(button.parentElement.parentElement || button.parentElement, '[role="button"]')
+        .filter(function (other) { return /^(react|αντίδραση)$/i.test(labelOf(other)); })[0];
+      if (opener) { before.add(opener); opener.click(); } else hover(button);
+      waitFor(function () {
+        return all(document, '[role="button"]').filter(function (option) {
+          return !before.has(option) && shown(option) && !REMOVES.test(labelOf(option)) &&
+            reactionOf(labelOf(option)) === wanted;
+        })[0];
+      }, 5000, function (option) {
+        confirm('react', function () { option.click(); }, 10000);
+      }, function () { action = 'failed:picker'; });
+    }, function () { action = 'failed:button'; }, key ? lookFurther : null);
+  }
+
+  function boxes() {
+    return all(document, '[role="textbox"][contenteditable="true"]').filter(shown);
+  }
+
+  function boxLabel(box) {
+    return (box.getAttribute('aria-label') || '') + ' ' + (box.getAttribute('aria-placeholder') || '');
+  }
+
+  function squeezed(text) { return String(text).replace(/\s+/g, ''); }
+
+  function type(box, text) {
+    var has = function () { return squeezed(box.textContent).indexOf(squeezed(text)) >= 0; };
+    box.focus();
+    var selection = window.getSelection();
+    selection.selectAllChildren(box);
+    selection.collapseToEnd();
+    var data = new DataTransfer();
+    data.setData('text/plain', text);
+    box.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+    setTimeout(function () {
+      if (!has()) safely(function () { box.focus(); document.execCommand('insertText', false, text); });
+      setTimeout(function () {
+        if (!has()) { action = 'failed:typing'; return; }
+        confirm('comment', function () { send(box); }, 15000);
+      }, 500);
+    }, 500);
+  }
+
+  function send(box) {
+    var form = box.closest('form');
+    var button = form && all(form, '[role="button"]').filter(function (candidate) {
+      return SEND_BUTTON.test(labelOf(candidate)) && candidate.getAttribute('aria-disabled') !== 'true';
+    }).pop();
+    if (button) { button.click(); return; }
+    var enter = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+    box.dispatchEvent(new KeyboardEvent('keydown', enter));
+    box.dispatchEvent(new KeyboardEvent('keyup', enter));
+  }
+
+  // The box for a comment on the post itself.
+  function postBox() {
+    var root = scope();
+    return ofWantedPost(boxes().filter(function (box) {
+      return (root === document || root.contains(box)) && !isInComment(box) &&
+        COMMENT_BOX.test(boxLabel(box)) && !REPLY_BOX.test(boxLabel(box));
+    }));
+  }
+
+  function write(key, text) {
+    if (!key) {
+      var opened = false;
+      waitFor(postBox, 12000, function (box) { type(box, text); }, function () { action = 'failed:box'; },
+        function () {
+          if (opened) return;
+          var button = ofWantedPost(all(scope(), '[role="button"]').filter(function (candidate) {
+            return shown(candidate) && !isInComment(candidate) && OPENS_BOX.test(labelOf(candidate));
+          }));
+          if (button) { opened = true; button.click(); }
+        });
+      return;
+    }
+    waitFor(function () {
+      var article = articleOf(key);
+      return article && all(article, '[role="button"]').filter(function (button) {
+        return button.closest('[role="article"]') === article && REPLY_BUTTON.test(labelOf(button));
+      })[0];
+    }, 12000, function (button) {
+      var before = new Set(boxes());
+      button.click();
+      waitFor(function () {
+        var now = boxes();
+        var fresh = now.filter(function (box) { return !before.has(box); });
+        if (fresh.length === 1) return fresh[0];
+        // One that was already open for this thread takes the focus instead.
+        var focused = now.filter(function (box) { return box === document.activeElement; })[0];
+        return focused && REPLY_BOX.test(boxLabel(focused)) ? focused : null;
+      }, 6000, function (box) { type(box, text); }, function () { action = 'failed:box'; });
+    }, function () { action = 'failed:button'; }, lookFurther);
+  }
+
   window.__ffwFeed = {
+    // Starts an action; state() says how it went: working, done, unconfirmed or failed:why.
+    react: function (key, wanted) {
+      if (action === 'working') return 'busy';
+      action = 'working';
+      safely(function () { react(key, wanted); });
+      return 'started';
+    },
+    write: function (key, text) {
+      if (action === 'working') return 'busy';
+      action = 'working';
+      safely(function () { write(key, text); });
+      return 'started';
+    },
+    state: function () { return action; },
     // "done" once the page is in that order; otherwise ask again a little later.
     order: function (name) {
       var button = orderButton();
@@ -701,7 +1022,13 @@
         (READS_POSTS ? '' : '\nwanted: ' + JSON.stringify(WANTED) + ' targets: ' + Object.keys(targets).join(',')) +
         (READS_POSTS ? '' : '\nbuttons: ' + JSON.stringify(buttonsIn(document, function (text) {
           return text.length > 0 && text.length < 60;
-        }).slice(0, 60).map(buttonText))) + '\n\n' + samples.map(skeleton).join('\n\n=====\n\n');
+        }).slice(0, 60).map(buttonText)) +
+        '\nlabels: ' + JSON.stringify(all(document, '[role="button"][aria-label], [role="textbox"], [role="dialog"]')
+          .slice(0, 80).map(function (e) {
+            return e.getAttribute('role') + ':' + String(e.getAttribute('aria-label') || '').slice(0, 40);
+          })) +
+        '\nlast action: ' + action + ' answers: ' + JSON.stringify(answers)) +
+        '\n\n' + samples.map(skeleton).join('\n\n=====\n\n');
     },
   };
 })();

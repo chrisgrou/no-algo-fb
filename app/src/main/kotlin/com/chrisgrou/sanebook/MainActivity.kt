@@ -8,6 +8,10 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +33,9 @@ import com.chrisgrou.sanebook.feed.FeedMedia
 import com.chrisgrou.sanebook.feed.FeedPage
 import com.chrisgrou.sanebook.feed.FeedPost
 import com.chrisgrou.sanebook.feed.FeedScreen
+import com.chrisgrou.sanebook.feed.HiddenPage
+import com.chrisgrou.sanebook.feed.Interactions
+import com.chrisgrou.sanebook.feed.LocalInteractions
 import com.chrisgrou.sanebook.feed.Feeds
 import com.chrisgrou.sanebook.feed.PhotoSaver
 import com.chrisgrou.sanebook.feed.PhotoViewer
@@ -77,8 +84,12 @@ private sealed interface Screen {
 
     data object Login : Screen
     data object Feed : Screen
-    class Post(val comments: CommentsController) : Screen {
-        override fun close() = comments.destroy()
+    class Post(
+        val comments: CommentsController,
+        val interactions: Interactions,
+        val compose: Boolean,
+    ) : Screen {
+        override fun close() = interactions.release(comments)
     }
     class Source(val source: PostSource, val controller: FeedController) : Screen {
         override fun close() = controller.destroy()
@@ -88,6 +99,9 @@ private sealed interface Screen {
     data object Sources : Screen
     data object Search : Screen
 }
+
+private fun failureOf(interactions: Interactions) =
+    interactions.lastFailure?.let { "\n\n########## last failed action\n$it" }.orEmpty()
 
 private sealed interface Viewer {
     data class Photos(val photos: List<FeedMedia>, val index: Int) : Viewer
@@ -102,6 +116,11 @@ private fun App(sourcesViewModel: SourcesViewModel) {
     // Here rather than in the feed screen, so opening a post or the settings and coming
     // back finds the same posts at the same place.
     val feeds = remember { Feeds(context) }
+    val interactions = remember { Interactions(context) }
+    val emojiReactions by sourcesViewModel.emojiReactions.collectAsState()
+    val leftHanded by sourcesViewModel.leftHanded.collectAsState()
+    interactions.emoji = emojiReactions
+    interactions.rightHanded = !leftHanded
     // The last one shows; the ones before it are where "back" leads.
     val stack = remember { mutableStateListOf<Screen>(if (isLoggedIn()) Screen.Feed else Screen.Login) }
 
@@ -135,7 +154,9 @@ private fun App(sourcesViewModel: SourcesViewModel) {
         }
     }
 
-    fun openPost(from: Screen, post: FeedPost) = open(from) { Screen.Post(CommentsController(context, post, sourcesViewModel.commentSort.value)) }
+    fun openPost(from: Screen, post: FeedPost, compose: Boolean = false) = open(from) {
+        Screen.Post(CommentsController(context, post, sourcesViewModel.commentSort.value), interactions, compose)
+    }
 
     fun openSource(from: Screen, source: PostSource) =
         open(from) { Screen.Source(source, FeedController(context, FeedPage.of(source))) }
@@ -144,77 +165,91 @@ private fun App(sourcesViewModel: SourcesViewModel) {
         onDispose {
             stack.forEach { it.close() }
             feeds.destroy()
+            interactions.destroy()
         }
     }
     // Facebook's pages keep polling otherwise, for nobody, on the user's battery.
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { feeds.pauseTimers() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { feeds.resumeTimers() }
 
-    when (val current = stack.last()) {
-        Screen.Login -> LoginScreen(onDone = { startAt(Screen.Feed) })
-        Screen.Feed -> FeedScreen(
-            feeds = feeds,
-            sourcesViewModel = sourcesViewModel,
-            onOpenPost = { openPost(current, it) },
-            onOpenSource = { openSource(current, it) },
-            onOpenLink = { open(current) { Screen.Web(it) } },
-            onOpenMedia = { post, media, tapped -> openMedia(current, post.url, media, tapped) },
-            onOpenSettings = { open(current) { Screen.Settings } },
-            onOpenSources = { open(current) { Screen.Sources } },
-            onLogin = { startAt(Screen.Login) },
-            onSearch = { open(current) { Screen.Search } },
-        )
-        Screen.Search -> SearchScreen(
-            feeds = feeds,
-            sources = sources.orEmpty(),
-            onBack = { back(current) },
-            onOpenPost = { openPost(current, it) },
-            onOpenSource = { openSource(current, it) },
-            onOpenLink = { open(current) { Screen.Web(it) } },
-        )
-        // Keyed: the one below may be of the same kind, and must not inherit its state.
-        is Screen.Post -> key(current) {
-            PostScreen(
-                controller = current.comments,
-                isListed = sources.orEmpty().hasSource(current.comments.post.source),
-                onAdd = { sourcesViewModel.add(listOf(current.comments.post.source)) },
-                onRemove = { sourcesViewModel.remove(current.comments.post.source) },
-                onBack = { back(current) },
-                onLogin = { startAt(Screen.Login) },
-                onOpenSource = { openSource(current, it) },
-                onOpenPost = { openPost(current, it) },
-                onOpenLink = { open(current) { Screen.Web(it) } },
-                onOpenMedia = { media, tapped -> openMedia(current, current.comments.post.url, media, tapped) },
-                onSendDiagnostics = {
-                    current.comments.diagnose { shareTextFile(context, "sanebook_comments", it) }
-                },
-            )
-        }
-        is Screen.Source -> key(current) {
-            SourceScreen(
-                source = current.source,
-                controller = current.controller,
-                sourcesViewModel = sourcesViewModel,
-                onBack = { back(current) },
-                onLogin = { startAt(Screen.Login) },
-                onOpenPost = { openPost(current, it) },
-                onOpenSource = { openSource(current, it) },
-                onOpenLink = { open(current) { Screen.Web(it) } },
-                onOpenMedia = { post, media, tapped -> openMedia(current, post.url, media, tapped) },
-                onSendDiagnostics = {
-                    current.controller.diagnose { shareTextFile(context, "sanebook_source", it) }
-                },
-            )
-        }
-        is Screen.Web -> PostWebScreen(url = current.url, onBack = { back(current) })
-        Screen.Settings -> SettingsScreen(
-            sourcesViewModel = sourcesViewModel,
-            updateViewModel = updateViewModel,
-            onBack = { back(current) },
-            onOpenSources = { open(current) { Screen.Sources } },
-            onSendDiagnostics = { feeds.diagnose { shareTextFile(context, "sanebook_next", it) } },
-        )
-        Screen.Sources -> SourcesScreen(onBack = { back(current) }, sourcesViewModel = sourcesViewModel)
+    CompositionLocalProvider(LocalInteractions provides interactions) {
+      Box(Modifier.fillMaxSize()) {
+        // Behind whatever is on screen: pages busy reacting or commenting.
+        interactions.sessions.forEach { HiddenPage(it.webView, loading = true) }
+            when (val current = stack.last()) {
+                Screen.Login -> LoginScreen(onDone = { startAt(Screen.Feed) })
+                Screen.Feed -> FeedScreen(
+                    feeds = feeds,
+                    sourcesViewModel = sourcesViewModel,
+                    onOpenPost = { openPost(current, it) },
+                    onOpenSource = { openSource(current, it) },
+                    onOpenLink = { open(current) { Screen.Web(it) } },
+                    onOpenMedia = { post, media, tapped -> openMedia(current, post.url, media, tapped) },
+                    onOpenSettings = { open(current) { Screen.Settings } },
+                    onOpenSources = { open(current) { Screen.Sources } },
+                    onLogin = { startAt(Screen.Login) },
+                    onSearch = { open(current) { Screen.Search } },
+                    onCompose = { openPost(current, it, compose = true) },
+                )
+                Screen.Search -> SearchScreen(
+                    feeds = feeds,
+                    sources = sources.orEmpty(),
+                    onBack = { back(current) },
+                    onOpenPost = { openPost(current, it) },
+                    onOpenSource = { openSource(current, it) },
+                    onOpenLink = { open(current) { Screen.Web(it) } },
+                )
+                // Keyed: the one below may be of the same kind, and must not inherit its state.
+                is Screen.Post -> key(current) {
+                    PostScreen(
+                        controller = current.comments,
+                        isListed = sources.orEmpty().hasSource(current.comments.post.source),
+                        onAdd = { sourcesViewModel.add(listOf(current.comments.post.source)) },
+                        onRemove = { sourcesViewModel.remove(current.comments.post.source) },
+                        onBack = { back(current) },
+                        onLogin = { startAt(Screen.Login) },
+                        onOpenSource = { openSource(current, it) },
+                        onOpenPost = { openPost(current, it) },
+                        onOpenLink = { open(current) { Screen.Web(it) } },
+                        onOpenMedia = { media, tapped -> openMedia(current, current.comments.post.url, media, tapped) },
+                        compose = current.compose,
+                        onSendDiagnostics = {
+                            current.comments.diagnose {
+                                shareTextFile(context, "sanebook_comments", it + failureOf(interactions))
+                            }
+                        },
+                    )
+                }
+                is Screen.Source -> key(current) {
+                    SourceScreen(
+                        source = current.source,
+                        controller = current.controller,
+                        sourcesViewModel = sourcesViewModel,
+                        onBack = { back(current) },
+                        onLogin = { startAt(Screen.Login) },
+                        onOpenPost = { openPost(current, it) },
+                        onOpenSource = { openSource(current, it) },
+                        onOpenLink = { open(current) { Screen.Web(it) } },
+                        onOpenMedia = { post, media, tapped -> openMedia(current, post.url, media, tapped) },
+                        onSendDiagnostics = {
+                            current.controller.diagnose { shareTextFile(context, "sanebook_source", it) }
+                        },
+                        onCompose = { openPost(current, it, compose = true) },
+                    )
+                }
+                is Screen.Web -> PostWebScreen(url = current.url, onBack = { back(current) })
+                Screen.Settings -> SettingsScreen(
+                    sourcesViewModel = sourcesViewModel,
+                    updateViewModel = updateViewModel,
+                    onBack = { back(current) },
+                    onOpenSources = { open(current) { Screen.Sources } },
+                    onSendDiagnostics = {
+                        feeds.diagnose { shareTextFile(context, "sanebook_next", it + failureOf(interactions)) }
+                    },
+                )
+                Screen.Sources -> SourcesScreen(onBack = { back(current) }, sourcesViewModel = sourcesViewModel)
+            }
+      }
     }
     when (val shown = viewer) {
         null -> Unit

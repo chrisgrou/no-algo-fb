@@ -1,0 +1,129 @@
+package com.chrisgrou.sanebook.feed
+
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.json.JSONObject
+import kotlin.coroutines.resume
+
+private const val NONE = -1
+
+/** Null where nothing can be done with a post, as in the screenshot tests. */
+val LocalInteractions = staticCompositionLocalOf<Interactions?> { null }
+
+/**
+ * Reacting and writing. Both happen by pressing Facebook's own buttons on the post's page
+ * out of sight (feed_reader.js), so they take seconds and can fail. A reaction shows at
+ * once and is taken back if Facebook didn't accept it; a comment stays typed until it did.
+ */
+class Interactions(private val context: Context) {
+
+    /** Show Facebook's reactions as the phone's emoji instead of our own icons. */
+    var emoji by mutableStateOf(false)
+
+    /** Which side "like" is on in the row of reactions: under the holding thumb. */
+    var rightHanded by mutableStateOf(true)
+
+    /** Pages that must stay laid out, behind what is on screen, until their action is over. */
+    val sessions = mutableStateListOf<CommentsController>()
+
+    /** What the page looked like the last time something failed, for the diagnostics. */
+    var lastFailure: String? = null
+        private set
+
+    private val reactions = mutableStateMapOf<String, Int>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** The user's reaction, including one just given. */
+    fun reactionTo(id: String, loaded: Int?): Int? = (reactions[id] ?: loaded)?.takeIf { it != NONE }
+
+    /** [reaction] null takes it back. [comment] null means the post itself. [open] is the
+     *  post's own screen, whose page is already there. */
+    fun react(post: FeedPost, comment: PostComment?, reaction: Int?, open: CommentsController? = null) {
+        val id = comment?.id ?: post.id
+        val before = reactions[id]
+        reactions[id] = reaction ?: NONE
+        // A page of its own where there is none to use: from the feed.
+        val controller = open ?: CommentsController(context, post).also { sessions += it }
+        val key = comment?.let { JSONObject.quote(it.id) } ?: "null"
+        run(controller, "react($key, ${reaction ?: NONE})", temporary = open == null) { result ->
+            if (result != "done") {
+                if (before == null) reactions.remove(id) else reactions[id] = before
+                tell(result)
+            }
+        }
+    }
+
+    /** Sends what is in [controller]'s box, as a reply if one was chosen there. */
+    fun send(controller: CommentsController) {
+        val text = controller.draft.trim()
+        if (text.isEmpty() || controller.sending) return
+        controller.sending = true
+        controller.sendError = null
+        val key = controller.replyTo?.let { JSONObject.quote(it.id) } ?: "null"
+        run(controller, "write($key, ${JSONObject.quote(text)})", temporary = false) { result ->
+            controller.sending = false
+            if (result == "done") {
+                controller.draft = ""
+                controller.replyTo = null
+            } else {
+                controller.sendError = explain(result)
+                tell(result)
+            }
+        }
+    }
+
+    /** For a post's screen that is being left: its page stays until it has nothing to do. */
+    fun release(controller: CommentsController) {
+        if (controller.pending > 0) sessions += controller else controller.destroy()
+    }
+
+    fun destroy() {
+        scope.cancel()
+        sessions.forEach { it.destroy() }
+        sessions.clear()
+    }
+
+    private fun run(controller: CommentsController, call: String, temporary: Boolean, then: (String) -> Unit) {
+        controller.pending++
+        scope.launch {
+            val result = controller.perform(call)
+            if (result != "done") {
+                lastFailure = "action: ${call.substringBefore('(')}, result: $result\n" +
+                    suspendCancellableCoroutine { continuation ->
+                        controller.diagnose { if (continuation.isActive) continuation.resume(it) }
+                    }
+            }
+            controller.pending--
+            then(result)
+            // Either made for this, or left by its screen while it was busy.
+            if (controller.pending == 0 && (temporary || controller in sessions)) {
+                sessions.remove(controller)
+                controller.destroy()
+            }
+        }
+    }
+
+    private fun explain(result: String) = when (result) {
+        "unconfirmed" -> "Δεν ήρθε επιβεβαίωση. Έλεγξε στο Facebook πριν ξαναδοκιμάσεις."
+        "failed:button", "failed:box" -> "Δεν βρήκα με σιγουριά πού να πατήσω, δεν έγινε τίποτα."
+        "failed:picker" -> "Δεν άνοιξαν οι αντιδράσεις στη σελίδα."
+        "failed:typing" -> "Το κείμενο δεν γράφτηκε στη σελίδα."
+        "failed:refused" -> "Το Facebook δεν το δέχτηκε."
+        "failed:login" -> "Το Facebook ζητάει σύνδεση."
+        else -> "Δεν έγινε. Η σελίδα του ποστ δεν απάντησε."
+    }
+
+    private fun tell(result: String) = Toast.makeText(context, explain(result), Toast.LENGTH_LONG).show()
+}

@@ -2,6 +2,7 @@ package com.chrisgrou.sanebook.sources
 
 import android.app.Application
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -20,6 +21,8 @@ private val SOURCES_KEY = stringSetPreferencesKey("sources")
 private val LAYOUT_KEY = stringPreferencesKey("feed_layout")
 
 private val COMMENT_SORT_KEY = stringPreferencesKey("comment_sort")
+private val EMOJI_KEY = booleanPreferencesKey("emoji_reactions")
+private val LEFT_HAND_KEY = booleanPreferencesKey("left_handed")
 private val THEME_KEY = stringPreferencesKey("theme")
 
 enum class ThemeChoice(val label: String) { System("Όπως το κινητό"), Light("Φωτεινό"), Dark("Σκούρο") }
@@ -64,6 +67,20 @@ class SourcesViewModel(application: Application) : AndroidViewModel(application)
 
     fun setCommentSort(sort: CommentSort) {
         viewModelScope.launch { store.edit { it[COMMENT_SORT_KEY] = sort.name } }
+    }
+
+    val emojiReactions: StateFlow<Boolean> = store.data.map { it[EMOJI_KEY] ?: false }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val leftHanded: StateFlow<Boolean> = store.data.map { it[LEFT_HAND_KEY] ?: false }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setEmojiReactions(emoji: Boolean) {
+        viewModelScope.launch { store.edit { it[EMOJI_KEY] = emoji } }
+    }
+
+    fun setLeftHanded(left: Boolean) {
+        viewModelScope.launch { store.edit { it[LEFT_HAND_KEY] = left } }
     }
 
     val theme: StateFlow<ThemeChoice> = store.data
