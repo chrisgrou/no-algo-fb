@@ -23,9 +23,13 @@ private val WHITESPACE = Regex("\\s+")
 /** Names are compared ignoring case and spacing, since the user may have typed them. */
 private fun normalized(name: String) = name.replace(WHITESPACE, " ").trim().lowercase()
 
-fun Set<String>.hasSource(name: String): Boolean {
-    val wanted = normalized(name)
-    return any { normalized(it) == wanted }
+fun Set<String>.hasSource(name: String): Boolean = name in SourceMatcher(this)
+
+/** The list prepared once for looking up many names. */
+class SourceMatcher(sources: Set<String>) {
+    private val names = sources.mapTo(HashSet()) { normalized(it) }
+
+    operator fun contains(name: String): Boolean = normalized(name) in names
 }
 
 /** What the user has chosen: the allow-list, and how posts are shown. */

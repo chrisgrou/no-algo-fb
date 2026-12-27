@@ -90,6 +90,8 @@ class FeedController(context: Context, private val page: FeedPage) {
         settings.domStorageEnabled = true
         settings.useWideViewPort = true
         settings.loadWithOverviewMode = true
+        // Nobody sees this page, and the picture addresses come with the data regardless.
+        settings.blockNetworkImage = true
         settings.setUserAgentString(DESKTOP_USER_AGENT)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
@@ -170,8 +172,7 @@ class FeedController(context: Context, private val page: FeedPage) {
         return true
     }
 
-    private fun receive(json: String) {
-        val incoming = parsePosts(json)
+    private fun receive(incoming: List<FeedPost>) {
         if (incoming.isEmpty()) return
         val replacing = replaceOnNextBatch
         val merged = LinkedHashMap<String, FeedPost>()
@@ -203,14 +204,16 @@ class FeedController(context: Context, private val page: FeedPage) {
  *  The constructor's names must stay different from the methods'. With equal names
  *  Kotlin calls the method from inside itself instead of the callback. */
 class FeedReaderBridge(
-    private val handlePosts: (String) -> Unit,
+    private val handlePosts: (List<FeedPost>) -> Unit,
     private val handleLogin: () -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @JavascriptInterface
     fun onPosts(json: String) {
-        mainHandler.post { handlePosts(json) }
+        // Parsed here, on the WebView's own thread, to keep it out of the scrolling's way.
+        val posts = parsePosts(json)
+        mainHandler.post { handlePosts(posts) }
     }
 
     @JavascriptInterface

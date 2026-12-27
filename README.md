@@ -21,5 +21,5 @@ settings shares the shape of what arrived, which is what `feed_reader.js` has to
 
 ## Build
 
-`./gradlew assembleDebug`. Every push to `sanebook-next` replaces the `next-latest`
+`./gradlew assembleRelease`. Every push to `sanebook-next` replaces the `next-latest`
 release, which the app's update check looks at.

@@ -50,12 +50,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.chrisgrou.sanebook.sources.SourceMatcher
 import com.chrisgrou.sanebook.sources.SourcesViewModel
-import com.chrisgrou.sanebook.sources.hasSource
 import kotlinx.coroutines.launch
 
 // Start fetching when this many posts are left below the last visible one.
@@ -95,8 +96,8 @@ fun FeedScreen(
 
     // Worked out once per source rather than per row on every scroll frame.
     val listed = remember(posts, sources) {
-        val list = sources.orEmpty()
-        posts.map { it.source }.distinct().filter { list.hasSource(it) }.toSet()
+        val matcher = SourceMatcher(sources.orEmpty())
+        posts.map { it.source }.distinct().filter { it in matcher }.toSet()
     }
     val visible = remember(posts, listed, filtered) {
         if (filtered) posts.filter { it.source in listed } else posts
@@ -180,7 +181,10 @@ fun FeedScreen(
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             // Behind the list, at full size: Facebook only loads more posts in a page that
-            // is laid out and, as far as it can tell, on screen.
+            // is laid out and, as far as it can tell, on screen. Between loads it isn't
+            // drawn at all, so it takes nothing from scrolling. Not paused or hidden
+            // instead: Facebook notices that, and refreshes the feed when it ends.
+            val loading = status == FeedStatus.Loading || status == FeedStatus.LoadingMore
             key(controller) {
                 AndroidView(
                     factory = { viewContext ->
@@ -190,7 +194,8 @@ fun FeedScreen(
                         }
                     },
                     onRelease = { it.removeAllViews() },
-                    modifier = Modifier.fillMaxSize().clipToBounds(),
+                    modifier = Modifier.fillMaxSize().clipToBounds()
+                        .graphicsLayer { alpha = if (loading) 1f else 0f },
                 )
             }
             Surface(Modifier.fillMaxSize()) {
@@ -214,7 +219,8 @@ fun FeedScreen(
                         itemsIndexed(
                             visible,
                             key = { _, post -> post.id },
-                            contentType = { _, _ -> "post" },
+                            // Rows are reused among posts laid out alike, which is cheaper.
+                            contentType = { _, post -> post.body.media.size.coerceAtMost(4) },
                         ) { index, post ->
                             if (index == seenFrom && index > 0) SeenDivider()
                             PostItem(

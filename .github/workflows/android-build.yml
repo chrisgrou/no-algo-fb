@@ -24,14 +24,14 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Build APK
+        run: ./gradlew assembleRelease --stacktrace
 
-      - name: Upload debug APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: sanebook-next-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: sanebook-next
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       # Powers the in-app update check: the app polls this fixed release, replaced on
@@ -41,7 +41,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          apk_src=$(ls app/build/outputs/apk/debug/*.apk | head -n1)
+          apk_src=$(ls app/build/outputs/apk/release/*.apk | head -n1)
           apk_name="sanebook-next-${GITHUB_RUN_NUMBER}.apk"
           cp "$apk_src" "$apk_name"
 

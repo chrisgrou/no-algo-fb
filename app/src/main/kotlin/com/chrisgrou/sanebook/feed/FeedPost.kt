@@ -1,15 +1,19 @@
 package com.chrisgrou.sanebook.feed
 
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 
 private val WHITESPACE = Regex("\\s+")
 
+@Immutable
 data class FeedMedia(val uri: String, val width: Int, val height: Int, val isVideo: Boolean)
 
+@Immutable
 data class FeedLink(val url: String, val title: String?, val image: String?)
 
 /** What a post says, separate from where it was posted: a shared post is a second one of these. */
+@Immutable
 data class PostBody(
     val author: String?,
     val authorPicture: String?,
@@ -18,6 +22,7 @@ data class PostBody(
     val link: FeedLink?,
 )
 
+@Immutable
 data class FeedPost(
     val id: String,
     val body: PostBody,

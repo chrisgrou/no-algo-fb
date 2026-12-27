@@ -38,7 +38,13 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // What CI ships. A debuggable build runs Compose unoptimized, which shows as
+            // stutter while scrolling, and carries every unused class and icon along.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Same key as always, so it installs over the earlier debug builds.
+            signingConfig = signingConfigs.getByName("debug")
         }
         debug {
             signingConfig = signingConfigs.getByName("debug")
@@ -52,6 +58,16 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+        // Lets a composable with lambda or list parameters be skipped when nothing about it
+        // changed; without it every visible post is redrawn whenever the screen's state does.
+        freeCompilerArgs += listOf(
+            "-P",
+            "plugin:androidx.compose.compiler.plugins.kotlin:experimentalStrongSkipping=true",
+        )
+    }
+
+    lint {
+        checkReleaseBuilds = false
     }
 
     buildFeatures {
