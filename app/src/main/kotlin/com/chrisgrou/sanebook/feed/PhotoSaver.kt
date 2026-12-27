@@ -1,4 +1,4 @@
-package com.chrisgrou.sanebook.media
+package com.chrisgrou.sanebook.feed
 
 import android.content.ContentValues
 import android.content.Context
