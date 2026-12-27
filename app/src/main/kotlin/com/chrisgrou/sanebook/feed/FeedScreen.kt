@@ -43,6 +43,8 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -109,8 +111,11 @@ fun FeedScreen(
         val matcher = SourceMatcher(sources.orEmpty())
         posts.map { it.source }.distinct().filter { it in matcher }.toSet()
     }
-    val visible = remember(posts, listed, filtered) {
-        if (filtered) posts.filter { it.source in listed } else posts
+    val unwanted by sourcesViewModel.unwanted.collectAsState()
+    val visible = remember(posts, listed, filtered, unwanted) {
+        val left = unwanted ?: return@remember emptyList()
+        val now = System.currentTimeMillis()
+        posts.filter { (!filtered || it.source in listed) && !left.covers(it, now) }
     }
     // Index of the first post already seen last time; the divider goes above it.
     val seenFrom = remember(visible, controller.seenUntilSeconds) {
@@ -169,7 +174,12 @@ fun FeedScreen(
         if (status != FeedStatus.Loading) pull.endRefresh()
     }
 
+    // Out of the way while reading on, back at the first move the other way.
+    val bar = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    LaunchedEffect(view, visible.isEmpty()) { bar.state.heightOffset = 0f }
+
     Scaffold(
+        modifier = Modifier.nestedScroll(bar.nestedScrollConnection),
         topBar = {
             FeedTopBar(
                 view = view,
@@ -183,6 +193,7 @@ fun FeedScreen(
                     onNotifications()
                 },
                 unread = controller.unread,
+                scrollBehavior = bar,
                 onSettings = onOpenSettings,
             )
         },
@@ -274,8 +285,11 @@ internal fun FeedTopBar(
     onNotifications: () -> Unit,
     onSettings: () -> Unit,
     unread: Int = 0,
+    scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
     TopAppBar(
+        scrollBehavior = scrollBehavior,
+        colors = plainBar(),
         title = { ViewTitle(view, layout, onView, onLayout) },
         actions = {
             IconButton(onClick = onSearch) {
@@ -301,6 +315,13 @@ internal fun FeedTopBar(
         },
     )
 }
+
+/** The same colour whether something is scrolled under it or not. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun plainBar() = TopAppBarDefaults.topAppBarColors(
+    scrolledContainerColor = MaterialTheme.colorScheme.surface,
+)
 
 /** Which view this is, as the title; the other views and the two layouts drop down from it. */
 @Composable

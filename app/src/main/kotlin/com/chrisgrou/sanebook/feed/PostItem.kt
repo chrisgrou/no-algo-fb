@@ -113,7 +113,10 @@ fun PostItem(
         PostHeader(post, byAuthor, onOpenSource) {
             if (isListed == false) AddButton(post.source, onAdd)
             // The open post has its menu in the bar above.
-            if (onOpen != null) PostMenu(post, isListed, onOpenLink, onAdd, onRemove)
+            if (onOpen != null) {
+                // A source's own page shows everything, muted or not.
+                PostMenu(post, isListed, onOpenLink, onAdd, onRemove, onHidden = if (isListed == null) null else ({}))
+            }
         }
         BodyContent(post.body, fullText, onOpen, onLongPress, onOpenLink, onOpenMedia)
         post.shared?.let { SharedPost(it, fullText, onOpenShared, onLongPress, onOpenLink, onOpenMedia, onOpenSource) }
@@ -376,60 +379,6 @@ private fun AddButton(source: String, onAdd: () -> Unit) {
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(28.dp),
         )
-    }
-}
-
-/** What is done with a post now and then. */
-@Composable
-fun PostMenu(
-    post: FeedPost,
-    isListed: Boolean?,
-    onOpenLink: (String) -> Unit,
-    onAdd: () -> Unit,
-    onRemove: () -> Unit,
-    extra: @Composable (close: () -> Unit) -> Unit = {},
-) {
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) {
-            Icon(
-                Icons.Filled.MoreVert,
-                contentDescription = "Περισσότερα",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            fun choose(action: () -> Unit) {
-                open = false
-                action()
-            }
-            post.url?.let { url ->
-                DropdownMenuItem(text = { Text("Κοινοποίηση") }, onClick = { choose { shareLink(context, url) } })
-                DropdownMenuItem(text = { Text("Άνοιγμα στο Facebook") }, onClick = { choose { onOpenLink(url) } })
-            }
-            // Where the held card offers sharing instead, this is where copying is.
-            val text = post.body.text.ifBlank { post.shared?.text.orEmpty() }
-            if (post.group == null && text.isNotBlank()) {
-                DropdownMenuItem(
-                    text = { Text("Αντιγραφή κειμένου") },
-                    onClick = { choose { clipboard.setText(AnnotatedString(text)) } },
-                )
-            }
-            when (isListed) {
-                true -> DropdownMenuItem(
-                    text = { Text("Αφαίρεση από τις πηγές μου") },
-                    onClick = { choose(onRemove) },
-                )
-                false -> DropdownMenuItem(
-                    text = { Text("Προσθήκη στις πηγές μου") },
-                    onClick = { choose(onAdd) },
-                )
-                null -> Unit
-            }
-            extra { open = false }
-        }
     }
 }
 

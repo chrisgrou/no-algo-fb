@@ -10,7 +10,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.systemBars
@@ -63,8 +67,12 @@ import com.chrisgrou.sanebook.feed.SourceScreen
 import com.chrisgrou.sanebook.feed.Survey
 import com.chrisgrou.sanebook.feed.VideoPlayer
 import com.chrisgrou.sanebook.feed.postAt
+import com.chrisgrou.sanebook.settings.MutedScreen
+import com.chrisgrou.sanebook.settings.SavedScreen
 import com.chrisgrou.sanebook.settings.SettingsScreen
 import com.chrisgrou.sanebook.settings.shareTextFile
+import com.chrisgrou.sanebook.sources.Choices
+import com.chrisgrou.sanebook.sources.LocalChoices
 import com.chrisgrou.sanebook.sources.SourcesScreen
 import com.chrisgrou.sanebook.sources.SourcesViewModel
 import com.chrisgrou.sanebook.sources.ThemeChoice
@@ -117,6 +125,8 @@ private sealed interface Screen {
     data object Settings : Screen
     data object Sources : Screen
     data object Search : Screen
+    data object Muted : Screen
+    data object Saved : Screen
 }
 
 private fun failureOf(interactions: Interactions) =
@@ -137,6 +147,8 @@ private fun App(sourcesViewModel: SourcesViewModel) {
     // back finds the same posts at the same place.
     val feeds = remember { Feeds(context) }
     val interactions = remember { Interactions(context) }
+    val snackbar = remember { SnackbarHostState() }
+    val choices = remember { Choices(sourcesViewModel, snackbar, scope) }
     val emojiReactions by sourcesViewModel.emojiReactions.collectAsState()
     val leftHanded by sourcesViewModel.leftHanded.collectAsState()
     interactions.emoji = emojiReactions
@@ -282,6 +294,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
 
     CompositionLocalProvider(
         LocalInteractions provides interactions,
+        LocalChoices provides choices,
         LocalOpenSource provides {
             settle()
             openSource(stack.last(), it)
@@ -371,12 +384,24 @@ private fun App(sourcesViewModel: SourcesViewModel) {
                     onOpenSources = { open(current) { Screen.Sources } },
                     surveyProgress = survey?.progress,
                     onSurvey = ::startSurvey,
+                    onOpenMuted = { open(current) { Screen.Muted } },
+                    onOpenSaved = { open(current) { Screen.Saved } },
                     onSendDiagnostics = {
                         feeds.diagnose { shareTextFile(context, "sanebook_next", it + failureOf(interactions)) }
                     },
                 )
+                Screen.Muted -> MutedScreen(sourcesViewModel, onBack = { back(current) })
+                Screen.Saved -> SavedScreen(
+                    sourcesViewModel = sourcesViewModel,
+                    onBack = { back(current) },
+                    onOpenPost = { openPost(current, it) },
+                    onOpenSource = { openSource(current, it) },
+                    onOpenLink = { open(current) { Screen.Web(it) } },
+                    onOpenMedia = { post, media, tapped -> openMedia(current, post.url, media, tapped) },
+                )
                 Screen.Sources -> SourcesScreen(onBack = { back(current) }, sourcesViewModel = sourcesViewModel)
             }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         peek?.let { post ->
             key(post) {
                 Peek(onDismiss = { if (post.comments.draft.isBlank()) closePeek() }) { PostView(post, popup = true) }

@@ -116,6 +116,46 @@ fun parsePosts(json: String): List<FeedPost> {
     }
 }
 
+/** The other way round, for keeping posts: [parsePosts] reads it back. */
+fun postsToJson(posts: List<FeedPost>): String = JSONArray(posts.map { post ->
+    post.body.toJson()
+        .put("id", post.id)
+        .put("group", post.group ?: JSONObject.NULL)
+        .putOpt("groupPicture", post.groupPicture)
+        .putOpt("groupUrl", post.groupUrl)
+        .put("time", post.timeSeconds)
+        .putOpt("url", post.url)
+        .putOpt("target", post.target)
+        .putOpt("myReaction", post.myReaction)
+        .putOpt("comments", post.comments)
+        .putOpt("shared", post.shared?.let { shared ->
+            val origin = shared.origin
+            shared.toJson().also {
+                if (origin != null) {
+                    it.put("id", origin.id).put("url", origin.url).put("time", origin.timeSeconds)
+                        .put("group", origin.group ?: JSONObject.NULL)
+                        .putOpt("target", origin.target)
+                        .putOpt("groupPicture", origin.groupPicture)
+                        .putOpt("groupUrl", origin.groupUrl)
+                }
+            }
+        })
+}).toString()
+
+private fun PostBody.toJson(): JSONObject = JSONObject()
+    .putOpt("author", author)
+    .putOpt("authorPicture", authorPicture)
+    .putOpt("authorUrl", authorUrl)
+    .put("text", text)
+    .put("media", JSONArray(media.map {
+        JSONObject().put("uri", it.uri).put("width", it.width).put("height", it.height)
+            .put("video", it.isVideo).putOpt("videoUrl", it.videoUrl)
+    }))
+    .put("textLinks", JSONArray(textLinks.map {
+        JSONObject().put("start", it.start).put("end", it.end).put("url", it.url).put("kind", it.kind)
+    }))
+    .putOpt("link", link?.let { JSONObject().put("url", it.url).putOpt("title", it.title).putOpt("image", it.image) })
+
 private fun parsePost(json: JSONObject) = FeedPost(
     id = json.getString("id"),
     body = parseBody(json).copy(origin = null),

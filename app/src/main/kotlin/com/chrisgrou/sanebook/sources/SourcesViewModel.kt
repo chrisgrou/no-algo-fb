@@ -2,6 +2,7 @@ package com.chrisgrou.sanebook.sources
 
 import android.app.Application
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -10,6 +11,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.chrisgrou.sanebook.feed.CommentSort
+import com.chrisgrou.sanebook.feed.FeedPost
+import com.chrisgrou.sanebook.feed.parsePosts
+import com.chrisgrou.sanebook.feed.postsToJson
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -23,6 +27,15 @@ private val LAYOUT_KEY = stringPreferencesKey("feed_layout")
 private val COMMENT_SORT_KEY = stringPreferencesKey("comment_sort")
 private val EMOJI_KEY = booleanPreferencesKey("emoji_reactions")
 private val LEFT_HAND_KEY = booleanPreferencesKey("left_handed")
+private val MUTED_KEY = stringSetPreferencesKey("muted_sources")
+private val MUTED_AUTHORS_KEY = stringSetPreferencesKey("muted_authors")
+private val HIDDEN_KEY = stringSetPreferencesKey("hidden_posts")
+private val SAVED_KEY = stringPreferencesKey("saved_posts")
+
+// Between the parts of one entry: in no name or number.
+private const val PART = '\u0001'
+// Posts long gone from the feed needn't be remembered as hidden.
+private const val MOST_HIDDEN = 500
 private val THEME_KEY = stringPreferencesKey("theme")
 
 enum class ThemeChoice(val label: String) { System("Όπως το κινητό"), Light("Φωτεινό"), Dark("Σκούρο") }
@@ -81,6 +94,58 @@ class SourcesViewModel(application: Application) : AndroidViewModel(application)
 
     fun setLeftHanded(left: Boolean) {
         viewModelScope.launch { store.edit { it[LEFT_HAND_KEY] = left } }
+    }
+
+    /** Null until read, so that nothing unwanted flashes by first. */
+    val unwanted: StateFlow<Unwanted?> = store.data.map { saved ->
+        Unwanted(
+            muted = saved[MUTED_KEY].orEmpty().associate { it.substringBefore(PART) to it.substringAfter(PART).toLong() },
+            authors = saved[MUTED_AUTHORS_KEY].orEmpty()
+                .mapTo(HashSet()) { MutedAuthor(it.substringBefore(PART), it.substringAfter(PART)) },
+            posts = saved[HIDDEN_KEY].orEmpty().mapTo(HashSet()) { it.substringBefore(PART) },
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Kept for later, the latest first. */
+    val saved: StateFlow<List<FeedPost>> = store.data.map { parsePosts(it[SAVED_KEY] ?: "[]") }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val savedIds: StateFlow<Set<String>> = saved.map { posts -> posts.mapTo(HashSet()) { it.id } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** [until] null ends it. */
+    fun setMuted(source: String, until: Long?) = change(MUTED_KEY) { entries ->
+        entries.filterNot { it.substringBefore(PART) == source }.toSet() + listOfNotNull(until?.let { "$source$PART$it" })
+    }
+
+    fun setAuthorMuted(entry: MutedAuthor, muted: Boolean) = change(MUTED_AUTHORS_KEY) {
+        val text = "${entry.group}$PART${entry.author}"
+        if (muted) it + text else it - text
+    }
+
+    fun setHidden(postId: String, hidden: Boolean) = change(HIDDEN_KEY) { entries ->
+        val others = entries.filterNot { it.substringBefore(PART) == postId }
+        if (hidden) {
+            (others + "$postId$PART${System.currentTimeMillis()}")
+                .sortedByDescending { it.substringAfter(PART).toLong() }.take(MOST_HIDDEN).toSet()
+        } else {
+            others.toSet()
+        }
+    }
+
+    fun showAllHidden() = change(HIDDEN_KEY) { emptySet() }
+
+    fun setSaved(post: FeedPost, keep: Boolean) {
+        viewModelScope.launch {
+            store.edit { saved ->
+                val others = parsePosts(saved[SAVED_KEY] ?: "[]").filter { it.id != post.id }
+                saved[SAVED_KEY] = postsToJson(if (keep) listOf(post) + others else others)
+            }
+        }
+    }
+
+    private fun change(key: Preferences.Key<Set<String>>, how: (Set<String>) -> Set<String>) {
+        viewModelScope.launch { store.edit { it[key] = how(it[key].orEmpty()) } }
     }
 
     val theme: StateFlow<ThemeChoice> = store.data

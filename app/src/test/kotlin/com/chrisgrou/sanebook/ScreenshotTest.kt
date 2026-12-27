@@ -21,6 +21,7 @@ import com.chrisgrou.sanebook.feed.PostBody
 import com.chrisgrou.sanebook.feed.PostComment
 import com.chrisgrou.sanebook.feed.PostDivider
 import com.chrisgrou.sanebook.feed.PostItem
+import com.chrisgrou.sanebook.feed.PostMenuContent
 import com.chrisgrou.sanebook.feed.PostActions
 import com.chrisgrou.sanebook.feed.ReplyBar
 import com.chrisgrou.sanebook.feed.SortRow
@@ -154,10 +155,15 @@ class ScreenshotTest {
     }
 
     @Test
+    fun menu() = shoot("menu") {
+        PostMenuContent(posts[0], true, {}, {}, {}, {}, {})
+    }
+
+    @Test
     fun settings() = shoot("settings") {
         SettingsContent(
             42, ThemeChoice.System, FeedLayout.Large, CommentSort.Top, false, false, "Έκδοση 130",
-            {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {},
+            {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {}, {}, {},
         )
     }
 

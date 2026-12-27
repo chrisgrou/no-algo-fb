@@ -51,6 +51,8 @@ fun SettingsScreen(
     /** Null when none is under way. */
     surveyProgress: String?,
     onSurvey: () -> Unit,
+    onOpenMuted: () -> Unit,
+    onOpenSaved: () -> Unit,
 ) {
     val sources by sourcesViewModel.sources.collectAsState()
     val theme by sourcesViewModel.theme.collectAsState()
@@ -81,6 +83,8 @@ fun SettingsScreen(
         onSendDiagnostics = onSendDiagnostics,
         surveyProgress = surveyProgress,
         onSurvey = onSurvey,
+        onOpenMuted = onOpenMuted,
+        onOpenSaved = onOpenSaved,
     )
 
     UpdateDialogHost(updateViewModel)
@@ -108,6 +112,8 @@ internal fun SettingsContent(
     /** Null when none is under way. */
     surveyProgress: String?,
     onSurvey: () -> Unit,
+    onOpenMuted: () -> Unit,
+    onOpenSaved: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -126,6 +132,10 @@ internal fun SettingsContent(
         ) {
             Section("Περιεχόμενο") {
                 Link("Οι πηγές μου", "$sourceCount ομάδες, σελίδες και άτομα", onOpenSources)
+                Line()
+                Link("Για αργότερα", "Ποστ που κράτησες", onOpenSaved)
+                Line()
+                Link("Σίγαση και απόκρυψη", "Τι έχεις βγάλει από τη ροή", onOpenMuted)
             }
             Section("Εμφάνιση") {
                 Choice("Θέμα", ThemeChoice.entries, theme, { it.shortLabel }, onTheme)

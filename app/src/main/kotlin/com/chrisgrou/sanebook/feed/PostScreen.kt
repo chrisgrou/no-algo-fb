@@ -24,7 +24,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
@@ -211,21 +213,15 @@ fun PostScreen(
                     }
                 },
                 actions = {
-                    PostMenu(post, isListed, onOpenLink, onAdd, onRemove) { close ->
-                        DropdownMenuItem(
-                            text = { Text("Ανανέωση") },
-                            onClick = {
-                                close()
-                                refresh()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Αποστολή διαγνωστικών") },
-                            onClick = {
-                                close()
-                                onSendDiagnostics()
-                            },
-                        )
+                    PostMenu(post, isListed, onOpenLink, onAdd, onRemove, onHidden = onBack) { close ->
+                        MenuRow(Icons.Filled.Refresh, "Ανανέωση") {
+                            close()
+                            refresh()
+                        }
+                        MenuRow(Icons.Outlined.BugReport, "Αποστολή διαγνωστικών") {
+                            close()
+                            onSendDiagnostics()
+                        }
                     }
                 },
             )
