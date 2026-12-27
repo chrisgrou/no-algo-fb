@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import com.chrisgrou.sanebook.feed.CommentItem
 import com.chrisgrou.sanebook.feed.CommentRow
 import com.chrisgrou.sanebook.feed.CommentSort
+import com.chrisgrou.sanebook.feed.FeedMedia
 import com.chrisgrou.sanebook.feed.FeedPost
 import com.chrisgrou.sanebook.feed.FeedTopBar
 import com.chrisgrou.sanebook.feed.FeedView
@@ -118,6 +119,16 @@ class ScreenshotTest {
                 PostItem(posts[0], onOpen = {}, onOpenLink = {}, onOpenMedia = { _, _ -> }, onOpenSource = {})
                 PostActions(posts[0], {}, {}, {}, {}, {})
             }
+        }
+    }
+
+    @Test
+    fun photos() = shoot("photos", dark = true) {
+        val photos = (1..5).map { FeedMedia("https://x.invalid/$it", 1500, 1000, false, null) }
+        val post = posts[1].copy(body = posts[1].body.copy(media = photos))
+        Column {
+            PostItem(post, onOpen = {}, onOpenLink = {}, onOpenMedia = { _, _ -> }, onOpenSource = {})
+            PostItem(post, onOpen = null, onOpenLink = {}, onOpenMedia = { _, _ -> }, onOpenSource = {}, fullText = true)
         }
     }
 

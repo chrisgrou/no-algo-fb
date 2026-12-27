@@ -382,6 +382,7 @@ internal fun CommentItem(
                     onOpen = null,
                     onOpenLink = onOpenLink,
                     onLongPress = onHold,
+                    links = comment.body.textLinks,
                 )
             }
             if (comment.body.media.isNotEmpty()) {

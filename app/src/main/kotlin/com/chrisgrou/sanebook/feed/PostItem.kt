@@ -48,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -534,10 +535,11 @@ fun BodyContent(
             onOpen = onOpen,
             onOpenLink = onOpenLink,
             onLongPress = onLongPress,
+            links = body.textLinks,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
     }
-    if (body.media.isNotEmpty()) MediaBlock(body.media, onLongPress) { onOpenMedia(body.media, it) }
+    if (body.media.isNotEmpty()) MediaBlock(body.media, onLongPress, all = fullText) { onOpenMedia(body.media, it) }
     body.link?.let { LinkCard(it, Modifier.padding(horizontal = 16.dp)) }
 }
 
@@ -550,11 +552,13 @@ fun PostText(
     onOpenLink: (String) -> Unit,
     modifier: Modifier = Modifier,
     onLongPress: (() -> Unit)? = null,
+    links: List<TextLink> = emptyList(),
 ) {
     val context = LocalContext.current
+    val openSource by rememberUpdatedState(LocalOpenSource.current)
     val haptics = LocalHapticFeedback.current
     val linkColor = MaterialTheme.colorScheme.primary
-    val annotated = remember(text, linkColor) { withLinks(text, linkColor) }
+    val annotated = remember(text, links, linkColor) { withLinks(text, links, linkColor) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var truncated by remember { mutableStateOf(false) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -585,7 +589,9 @@ fun PostText(
                     onTap = { position ->
                         val offset = layout?.getOffsetForPosition(position) ?: return@detectTapGestures
                         val url = annotated.getStringAnnotations(URL_TAG, offset, offset).firstOrNull()?.item
+                        val source = links.find { offset in it.start until it.end }?.source(text)
                         when {
+                            source != null -> openSource(source)
                             url == null -> open?.invoke()
                             isFacebook(Uri.parse(url)) -> openLink(url)
                             else -> openExternally(context, Uri.parse(url))
@@ -602,27 +608,36 @@ fun PostText(
     }
 }
 
-/** One photo as it is (within reason); several as a big one over a row of small ones. */
+/** One photo as it is (within reason), edge to edge. Several stand apart, the first one
+ *  large: as many as fit a row under it, or [all] of them where the post is open. */
 @Composable
-fun MediaBlock(media: List<FeedMedia>, onHold: (() -> Unit)? = null, onTap: (FeedMedia) -> Unit) {
+fun MediaBlock(
+    media: List<FeedMedia>,
+    onHold: (() -> Unit)? = null,
+    all: Boolean = false,
+    onTap: (FeedMedia) -> Unit,
+) {
     val first = media.first()
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        val ratio = if (first.width > 0 && first.height > 0) first.width.toFloat() / first.height else 1.4f
-        MediaTile(
-            first,
-            Modifier.fillMaxWidth().aspectRatio(ratio.coerceIn(0.8f, 2f)),
-            onHold = onHold,
-            onTap = { onTap(first) },
-        )
-        val rest = media.drop(1)
-        if (rest.isNotEmpty()) {
-            val shown = rest.take(3)
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                shown.forEachIndexed { index, item ->
+    val ratio = if (first.width > 0 && first.height > 0) first.width.toFloat() / first.height else 1.4f
+    val large = Modifier.fillMaxWidth().aspectRatio(ratio.coerceIn(0.8f, 2f))
+    if (media.size == 1) {
+        MediaTile(first, large, onHold = onHold, onTap = { onTap(first) })
+        return
+    }
+    val corners = Modifier.clip(RoundedCornerShape(12.dp))
+    val rest = media.drop(1)
+    val shown = if (all) rest else rest.take(3)
+    val perRow = if (all) 2 else shown.size
+    Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MediaTile(first, large.then(corners), onHold = onHold, onTap = { onTap(first) })
+        shown.chunked(perRow).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { item ->
                     MediaTile(
                         item,
-                        Modifier.weight(1f).aspectRatio(if (shown.size == 1) 1.6f else 1f),
-                        hiddenCount = if (index == shown.lastIndex) rest.size - shown.size else 0,
+                        // One alone in its row is as wide as two.
+                        Modifier.weight(1f).aspectRatio(if (row.size == 1) 1.6f else 1f).then(corners),
+                        hiddenCount = if (item === shown.last()) rest.size - shown.size else 0,
                         onHold = onHold,
                         onTap = { onTap(item) },
                     )
@@ -735,8 +750,16 @@ private fun PostFooter(post: FeedPost, showComments: Boolean) {
     }
 }
 
-private fun withLinks(text: String, color: Color): AnnotatedString = buildAnnotatedString {
+/** Opens a person, page or group named in a text; given by the app as a whole, since a
+ *  text can be anywhere. */
+val LocalOpenSource = staticCompositionLocalOf<(PostSource) -> Unit> { {} }
+
+private fun withLinks(text: String, links: List<TextLink>, color: Color): AnnotatedString = buildAnnotatedString {
     append(text)
+    links.forEach {
+        addStyle(SpanStyle(color = color), it.start, it.end)
+        addStringAnnotation(URL_TAG, it.url, it.start, it.end)
+    }
     val matcher = Patterns.WEB_URL.matcher(text)
     while (matcher.find()) {
         val found = matcher.group()

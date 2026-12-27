@@ -19,6 +19,18 @@ data class FeedMedia(
 @Immutable
 data class FeedLink(val url: String, val title: String?, val image: String?)
 
+/** A name or hashtag in a text that leads somewhere on Facebook. */
+@Immutable
+data class TextLink(val start: Int, val end: Int, val url: String, val kind: String) {
+    /** A person, page or group can be shown in the app; the rest only on Facebook. */
+    fun source(text: String): PostSource? =
+        if (kind != "User" && kind != "Page" && kind != "Group") {
+            null
+        } else {
+            PostSource(text.substring(start, end), null, url, isGroup = kind == "Group")
+        }
+}
+
 /** What a post says, separate from where it was posted: a shared post is a second one of these. */
 @Immutable
 data class PostBody(
@@ -30,6 +42,7 @@ data class PostBody(
     val link: FeedLink?,
     /** For a shared post: enough to open it as a post of its own. */
     val origin: PostOrigin? = null,
+    val textLinks: List<TextLink> = emptyList(),
 )
 
 @Immutable
@@ -135,6 +148,12 @@ fun parseBody(json: JSONObject): PostBody {
         link = json.optJSONObject("link")?.let {
             FeedLink(url = it.getString("url"), title = it.text("title"), image = it.text("image"))
         },
+        textLinks = json.optJSONArray("textLinks")?.let { links ->
+            val length = json.text("text").orEmpty().length
+            (0 until links.length()).map { links.getJSONObject(it) }
+                .map { TextLink(it.getInt("start"), it.getInt("end"), it.getString("url"), it.optString("kind")) }
+                .filter { it.start >= 0 && it.end <= length && it.start < it.end }
+        }.orEmpty(),
         origin = json.text("url")?.let { url ->
             // Only a shared post carries these; on a post itself they are read into FeedPost.
             if (!json.has("group")) return@let null

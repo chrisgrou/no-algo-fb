@@ -36,6 +36,7 @@ import com.chrisgrou.sanebook.feed.FeedScreen
 import com.chrisgrou.sanebook.feed.HiddenPage
 import com.chrisgrou.sanebook.feed.Interactions
 import com.chrisgrou.sanebook.feed.LocalInteractions
+import com.chrisgrou.sanebook.feed.LocalOpenSource
 import com.chrisgrou.sanebook.feed.Feeds
 import com.chrisgrou.sanebook.feed.PhotoSaver
 import com.chrisgrou.sanebook.feed.PhotoViewer
@@ -172,7 +173,10 @@ private fun App(sourcesViewModel: SourcesViewModel) {
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { feeds.pauseTimers() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { feeds.resumeTimers() }
 
-    CompositionLocalProvider(LocalInteractions provides interactions) {
+    CompositionLocalProvider(
+        LocalInteractions provides interactions,
+        LocalOpenSource provides { openSource(stack.last(), it) },
+    ) {
       Box(Modifier.fillMaxSize()) {
         // Behind whatever is on screen: pages busy reacting or commenting.
         interactions.sessions.forEach { HiddenPage(it.webView, loading = true) }
@@ -232,7 +236,9 @@ private fun App(sourcesViewModel: SourcesViewModel) {
                         onOpenLink = { open(current) { Screen.Web(it) } },
                         onOpenMedia = { post, media, tapped -> openMedia(current, post.url, media, tapped) },
                         onSendDiagnostics = {
-                            current.controller.diagnose { shareTextFile(context, "sanebook_source", it) }
+                            current.controller.diagnose {
+                                shareTextFile(context, "sanebook_source", it + failureOf(interactions))
+                            }
                         },
                         onCompose = { openPost(current, it, compose = true) },
                     )

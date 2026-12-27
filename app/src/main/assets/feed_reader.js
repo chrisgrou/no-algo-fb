@@ -212,6 +212,27 @@
     return /^https:\/\/[^/]*facebook\.com\/groups\/[^/]+\/user\/[^/]+/.test(url || '') ? url : null;
   }
 
+  // The names and hashtags in a text. Facebook counts characters with an emoji as one (from
+  // a capture); the app's strings count it as two or more, so the places are converted.
+  function linksIn(text, holders) {
+    var ranges = null;
+    holders.forEach(function (holder) {
+      if (!ranges && holder && holder.text === text && Array.isArray(holder.ranges) && holder.ranges.length) ranges = holder.ranges;
+    });
+    var characters = Array.from(text || '');
+    return (ranges || []).map(function (range) {
+      var entity = range.entity || {};
+      var end = range.offset + range.length;
+      if (typeof entity.url !== 'string' || !(range.length > 0) || end > characters.length) return null;
+      return {
+        start: characters.slice(0, range.offset).join('').length,
+        end: characters.slice(0, end).join('').length,
+        url: unwrap(entity.url),
+        kind: entity.__typename || '',
+      };
+    }).filter(function (link) { return link && link.url; });
+  }
+
   // The group a story was posted in. Listed more than once, and only some of the copies
   // carry the picture.
   function groupOf(where) {
@@ -230,6 +251,11 @@
     var actor = (content.actors || [])[0] || {};
     var attachments = content.attachments || [];
     var media = mediaIn(attachments);
+    var messages = [content.message];
+    each(content.comet_sections, function (key, value) {
+      if (key === 'message' && isObject(value) && value.text) messages.push(value);
+      return false;
+    });
     var message = content.message || find(content.comet_sections, function (key, value) {
       return key === 'message' && isObject(value) && value.text ? value : null;
     });
@@ -238,6 +264,7 @@
       authorPicture: at(actor, 'profile_picture', 'uri'),
       authorUrl: profileOf(actor),
       text: (message && message.text) || '',
+      textLinks: message ? linksIn(message.text, messages) : [],
       media: media,
       link: media.length ? null : linkIn(attachments),
     };
@@ -441,6 +468,8 @@
         return /^profile_picture/.test(name) && isObject(value) && value.uri ? value.uri : null;
       }),
       text: at(node, 'body', 'text') || at(node, 'preferred_body', 'text') || '',
+      textLinks: linksIn(at(node, 'body', 'text') || at(node, 'preferred_body', 'text'),
+        [node.body, node.preferred_body, node.body_renderer]),
       media: media,
       link: media.length ? null : linkIn(attachments),
       time: node.created_time || find(node.comment_action_links, function (name, value) {
