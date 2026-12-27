@@ -46,6 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chrisgrou.fbfeedwrapper.debug.DUMP_FILTER_REPORT_JS
 import com.chrisgrou.fbfeedwrapper.debug.DUMP_NAV_REPORT_JS
 import com.chrisgrou.fbfeedwrapper.debug.DUMP_VIEWPORT_HTML_JS
+import com.chrisgrou.fbfeedwrapper.debug.FeedProbeScreen
 import com.chrisgrou.fbfeedwrapper.debug.shareHtmlDump
 import com.chrisgrou.fbfeedwrapper.filter.FeedFilterBridge
 import com.chrisgrou.fbfeedwrapper.history.HistoryScreen
@@ -298,7 +299,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { Feed, Settings, Sync, AllowedSources, Debug, TabIcons, Enhancements, History }
+private enum class Screen { Feed, Settings, Sync, AllowedSources, Debug, TabIcons, Enhancements, History, FeedProbe }
 
 @Composable
 private fun App(
@@ -412,8 +413,10 @@ private fun App(
         Screen.Debug -> DebugScreen(
             onBack = { screen = Screen.Settings },
             onOpenTabIcons = { screen = Screen.TabIcons },
+            onOpenFeedProbe = { screen = Screen.FeedProbe },
             debugToggles = debugToggles,
         )
+        Screen.FeedProbe -> FeedProbeScreen(onBack = { screen = Screen.Debug })
         Screen.TabIcons -> TabIconsScreen(
             onBack = { screen = Screen.Debug },
             tabPreferences = tabPreferences,

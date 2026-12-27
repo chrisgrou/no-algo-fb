@@ -169,10 +169,13 @@ const val DUMP_NAV_REPORT_JS = """
 /** Writes the debug capture to a cache file and opens the system share sheet for it, so
  *  it can be sent anywhere (email, messaging, "save to files") without the clipboard's
  *  size limits. */
-fun shareHtmlDump(context: Context, report: String, html: String) {
+fun shareHtmlDump(context: Context, report: String, html: String) =
+    shareDebugText(context, "feed_dump", "===== FILTER REPORT =====\n\n$report\n\n===== VIEWPORT HTML =====\n\n$html")
+
+fun shareDebugText(context: Context, name: String, text: String) {
     val dir = File(context.cacheDir, "debug").apply { mkdirs() }
-    val file = File(dir, "feed_dump_${System.currentTimeMillis()}.txt")
-    file.writeText("===== FILTER REPORT =====\n\n$report\n\n===== VIEWPORT HTML =====\n\n$html")
+    val file = File(dir, "${name}_${System.currentTimeMillis()}.txt")
+    file.writeText(text)
 
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val intent = Intent(Intent.ACTION_SEND).apply {

@@ -280,6 +280,7 @@ fun EnhancementsScreen(
 fun DebugScreen(
     onBack: () -> Unit,
     onOpenTabIcons: () -> Unit,
+    onOpenFeedProbe: () -> Unit,
     debugToggles: DebugToggles,
 ) {
     val feedScopeEnabled by debugToggles.feedScopeEnabled.collectAsState()
@@ -326,6 +327,11 @@ fun DebugScreen(
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),
+                )
+                ListItem(
+                    headlineContent = { Text("Δοκιμή πηγών feed") },
+                    supportingContent = { Text("Ελέγχει αν γίνεται να φτιαχτεί δικό μας feed από τα δεδομένα του Facebook") },
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenFeedProbe),
                 )
                 Text(
                     "Toggles δοκιμής",
