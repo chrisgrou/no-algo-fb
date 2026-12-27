@@ -100,6 +100,8 @@ data class FeedPost(
     val myReaction: Int?,
     val comments: Int?,
     val shared: PostBody?,
+    /** False when the data had nothing to say about [myReaction]. */
+    val reactionKnown: Boolean = true,
 ) {
     /** Where the post comes from, and what the allow-list is matched against: the group if
      *  there is one, otherwise the person or page. */
@@ -126,6 +128,7 @@ private fun parsePost(json: JSONObject) = FeedPost(
     myReaction = json.count("myReaction"),
     comments = json.count("comments"),
     shared = json.optJSONObject("shared")?.let(::parseBody),
+    reactionKnown = json.optBoolean("reactionKnown", true),
 )
 
 fun parseBody(json: JSONObject): PostBody {

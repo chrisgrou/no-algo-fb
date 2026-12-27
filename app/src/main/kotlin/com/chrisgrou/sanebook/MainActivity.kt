@@ -170,8 +170,11 @@ private fun App(sourcesViewModel: SourcesViewModel) {
         }
     }
     // Facebook's pages keep polling otherwise, for nobody, on the user's battery.
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { feeds.pauseTimers() }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { feeds.resumeTimers() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { interactions.whenIdle { feeds.pauseTimers() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        interactions.whenIdle(null)
+        feeds.resumeTimers()
+    }
 
     CompositionLocalProvider(
         LocalInteractions provides interactions,

@@ -155,6 +155,7 @@ class ScreenshotTest {
                 ).forEach { CommentItem(it, {}, {}, {}, { _, _ -> }) }
             }
             ReplyBar("", {}, "Laura M.", {}, false, null, {}, {}, null, {})
+            ReplyBar("Ένα υβριδικό των 5 kW.", {}, null, {}, false, null, {}, {}, null, {}, editing = true)
         }
     }
 }

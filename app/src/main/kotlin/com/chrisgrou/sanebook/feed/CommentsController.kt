@@ -39,7 +39,11 @@ private const val ACTION_TIMEOUT_MS = 60_000L
  * Loads one post's own page out of sight and holds the comments read from it. Exists from
  * the moment the post is opened until the user goes back to the feed. Main thread only.
  */
-class CommentsController(context: Context, val post: FeedPost, initialSort: CommentSort = CommentSort.Top) {
+class CommentsController(context: Context, initialPost: FeedPost, initialSort: CommentSort = CommentSort.Top) {
+
+    /** As the feed had it, then as its own page does. */
+    var post by mutableStateOf(initialPost)
+        private set
 
     var rows by mutableStateOf<List<CommentRow>>(emptyList())
         private set
@@ -57,6 +61,12 @@ class CommentsController(context: Context, val post: FeedPost, initialSort: Comm
     /** What is being written under this post, and to whom; kept while the screen is. */
     var draft by mutableStateOf("")
     var replyTo by mutableStateOf<PostComment?>(null)
+        private set
+
+    /** The user's own comment being changed; [draft] is then its new text. */
+    var editing by mutableStateOf<PostComment?>(null)
+        private set
+    private var draftBefore = ""
     var sending by mutableStateOf(false)
     var sendError by mutableStateOf<String?>(null)
 
@@ -64,7 +74,7 @@ class CommentsController(context: Context, val post: FeedPost, initialSort: Comm
     var pending by mutableStateOf(0)
 
     val listState = LazyListState()
-    val webView = createPageReader(context, handleComments = ::receive, post = post, handleLogin = ::loginNeeded)
+    val webView = createPageReader(context, ::receivePost, ::receive, post = initialPost, handleLogin = ::loginNeeded)
 
     private val comments = LinkedHashMap<String, PostComment>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -78,6 +88,7 @@ class CommentsController(context: Context, val post: FeedPost, initialSort: Comm
 
     /** Changing the order makes the page start its list over; no point asking before that. */
     private var ordered = false
+    private var replaceOnNextBatch = false
 
     init {
         load()
@@ -97,12 +108,15 @@ class CommentsController(context: Context, val post: FeedPost, initialSort: Comm
             return
         }
         status = FeedStatus.Loading
+        // What is there stays up until the page brings its comments again.
+        replaceOnNextBatch = comments.isNotEmpty()
+        ordered = false
         webView.loadUrl(url)
         job = scope.launch {
             val timeout = if (post.comments == 0) NONE_EXPECTED_TIMEOUT_MS else FIRST_TIMEOUT_MS
             val arrived = withTimeoutOrNull(timeout) {
                 // Some pages only fetch comments once they come into view.
-                while (withTimeoutOrNull(NUDGE_EVERY_MS) { while (comments.isEmpty()) delay(POLL_MS) } == null) {
+                while (withTimeoutOrNull(NUDGE_EVERY_MS) { while (comments.isEmpty() || replaceOnNextBatch) delay(POLL_MS) } == null) {
                     webView.callReader("moreComments()")
                 }
             } != null
@@ -258,11 +272,66 @@ class CommentsController(context: Context, val post: FeedPost, initialSort: Comm
 
     private fun receive(incoming: List<PostComment>) {
         if (incoming.isEmpty()) return
+        if (replaceOnNextBatch) {
+            replaceOnNextBatch = false
+            comments.clear()
+            autoLoaded.clear()
+            failedReplies = emptySet()
+        }
         incoming.forEach { comments[it.id] = it }
         rows = arrange(ofPost(comments.values, post.id), sort)
         // Slow connection: they turned up after the wait had already given up.
         if (status == FeedStatus.Failed) status = FeedStatus.Idle
     }
+
+    private fun receivePost(incoming: List<FeedPost>) {
+        val fresh = incoming.find { it.id == post.id } ?: return
+        val hasBody = fresh.body.text.isNotBlank() || fresh.body.media.isNotEmpty()
+        post = post.copy(
+            body = if (hasBody) {
+                fresh.body.copy(
+                    authorPicture = fresh.body.authorPicture ?: post.body.authorPicture,
+                    authorUrl = fresh.body.authorUrl ?: post.body.authorUrl,
+                )
+            } else {
+                post.body
+            },
+            myReaction = if (fresh.reactionKnown) fresh.myReaction else post.myReaction,
+            comments = fresh.comments ?: post.comments,
+        )
+    }
+
+    fun answer(comment: PostComment?) {
+        stopEditing()
+        replyTo = comment
+    }
+
+    fun startEditing(comment: PostComment) {
+        stopEditing()
+        replyTo = null
+        draftBefore = draft
+        editing = comment
+        draft = comment.body.text
+    }
+
+    /** Back to whatever was being written before. */
+    fun stopEditing() {
+        if (editing == null) return
+        editing = null
+        sendError = null
+        draft = draftBefore
+        draftBefore = ""
+    }
+
+    /** Shows a changed comment at once; the page doesn't send it again. */
+    fun showEdited(id: String, text: String) {
+        val old = comments[id] ?: return
+        comments[id] = old.copy(body = old.body.copy(text = text, textLinks = emptyList()))
+        rows = arrange(ofPost(comments.values, post.id), sort)
+    }
+
+    /** Everything a reload brings anew. */
+    fun ids(): List<String> = comments.keys + post.id
 
     private fun loginNeeded() {
         job?.cancel()

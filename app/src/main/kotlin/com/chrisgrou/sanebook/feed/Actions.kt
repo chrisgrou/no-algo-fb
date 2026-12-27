@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Reply
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.HorizontalDivider
@@ -118,6 +119,7 @@ fun CommentActions(
     onDismiss: () -> Unit,
     onOpenSource: (PostSource) -> Unit,
     onReply: () -> Unit,
+    onEdit: () -> Unit,
 ) {
     val interactions = LocalInteractions.current
     Held(
@@ -132,7 +134,8 @@ fun CommentActions(
         val author = comment.body.authorSource()
         Box(Modifier.weight(1f)) {
             ProfileChip(
-                comment.body.author,
+                // Short, to leave room for the button to change it.
+                if (comment.mine) "Εσύ" else comment.body.author,
                 comment.body.authorPicture,
                 author?.let {
                     {
@@ -143,6 +146,18 @@ fun CommentActions(
             )
         }
         CopyButton(comment.body.text, onDismiss)
+        if (comment.mine) {
+            IconButton(onClick = {
+                onDismiss()
+                onEdit()
+            }) {
+                Icon(
+                    Icons.Filled.Edit,
+                    contentDescription = "Επεξεργασία",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         FilledTonalButton(onClick = {
             onDismiss()
             onReply()

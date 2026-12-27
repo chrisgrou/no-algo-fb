@@ -324,6 +324,9 @@
       });
     post.url = content.wwwURL || story.permalink_url || at(sections, 'timestamp', 'story', 'url') || null;
     post.myReaction = myReaction(sections.feedback);
+    post.reactionKnown = !!find(sections.feedback, function (key, value) {
+      return isObject(value) && 'viewer_feedback_reaction_info' in value ? true : null;
+    });
     if (!post.authorPicture) post.authorPicture = headerPicture(sections.context_layout, post.author);
     post.comments = find(sections.feedback, function (key, value) {
       return key === 'comments' && isObject(value) && typeof value.total_count === 'number' ? value.total_count : null;
@@ -470,6 +473,8 @@
     var feedback = node.feedback || {};
     var fresh = {
       id: key,
+      // The menu beside one's own is called "Edit, delete or report this" (from a capture).
+      mine: /^(edit|επεξεργασία)/i.test(node.comment_menu_tooltip || ''),
       post: targetOf(node.id, 'comment'),
       parent: parentKey && parentKey !== key ? parentKey : null,
       author: node.author.name,
@@ -525,11 +530,24 @@
     }
   }
 
+  // The post itself as its page has it now: its text, count and reaction may have changed.
+  var toldSize = 0;
+
+  function tellPost(story) {
+    if (String(story.post_id) !== String(WANTED.id) || !at(story, 'comet_sections', 'content', 'story')) return;
+    var size = JSON.stringify(story).length;
+    if (size <= toldSize) return;
+    toldSize = size;
+    var post = extract(story);
+    if (post.author) window.FeedReader.onPosts(JSON.stringify([post]));
+  }
+
   function noteStories(root) {
     each(root, function (key, value) {
       if (isObject(value) && value.__typename === 'Story' && value.post_id) {
         safely(function () {
           seenStories[value.post_id] = feedbackTarget(value) || seenStories[value.post_id] || null;
+          tellPost(value);
         });
       }
       return false;
@@ -567,7 +585,7 @@
   function isGraphql(url) { return /\/api\/graphql/.test(String(url)); }
 
   // Facebook's answers to the requests that react and comment, counted by kind.
-  var answers = { react: { ok: 0, failed: 0 }, comment: { ok: 0, failed: 0 } };
+  var answers = { react: { ok: 0, failed: 0 }, comment: { ok: 0, failed: 0 }, edit: { ok: 0, failed: 0 } };
 
   var mutations = [];
   var sent = 0;
@@ -587,6 +605,7 @@
       var chosen = /feedback_reaction_id\W+(\d+)/.exec(String(variables));
       note('sends ' + name + (chosen ? ' ' + chosen[1] : ''));
     });
+    if (/Comment/.test(name) && /Edit|Update/.test(name)) return 'edit';
     if (/FeedbackReact/.test(name)) { sent++; return 'react'; }
     return /CreateComment|CommentCreate/.test(name) ? 'comment' : null;
   }
@@ -973,6 +992,14 @@
   // Further comments are on their way only when asked for.
   function lookFurther() { window.__ffwFeed.moreComments(); }
 
+  // A reply can have come with the data while the page still keeps it folded away.
+  function lookFor(key) {
+    return function () {
+      if (threadOf(key) !== key) window.__ffwFeed.replies(threadOf(key));
+      lookFurther();
+    };
+  }
+
   // "React", or "Change Like reaction" once there is one: opens the row and nothing else.
   var OPENER = /^(react|react to .+|change .+ reaction.*|αντίδραση|αλλαγή .+)$/i;
 
@@ -1083,7 +1110,7 @@
       var now = reactButton(key);
       return !!now && reactionShown(labelOf(now)) === wanted;
     };
-    waitFor(function () { return reactButton(key); }, 12000, function (button) {
+    waitFor(function () { return reactButton(key); }, key ? 20000 : 12000, function (button) {
       var current = reactionShown(labelOf(button));
       note('found "' + labelOf(button).slice(0, 50) + '"');
       // The row opens beside the button, so out of sight when that is.
@@ -1117,7 +1144,7 @@
           .filter(function (e) { return !before.has(e); }).map(labelOf).slice(0, 20);
         action = 'failed:picker';
       });
-    }, function () { action = 'failed:button'; }, key ? lookFurther : null);
+    }, function () { action = 'failed:button'; }, key ? lookFor(key) : null);
   }
 
   function boxes() {
@@ -1211,7 +1238,79 @@
         var focused = now.filter(function (box) { return box === document.activeElement; })[0];
         return focused && REPLY_BOX.test(boxLabel(focused)) ? focused : null;
       }, 6000, function (box) { type(box, text); }, function () { action = 'failed:box'; });
-    }, function () { action = 'failed:button'; }, lookFurther);
+    }, function () { action = 'failed:button'; }, lookFor(key));
+  }
+
+  // Changing one's own comment. The names of the menu's entry and of the box are not from a
+  // capture, so each step checks what it has got: the box must hold the comment's present
+  // text, and exactly the new one before it is saved. Nothing but "Edit" is ever chosen.
+  function edit(key, was, text) {
+    note('edit ' + key);
+    var article = null;
+    var box = null;
+    var giveUp = function (why) {
+      safely(function () {
+        var escape = { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true };
+        (box || document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', escape));
+      });
+      action = 'failed:' + why;
+    };
+    waitFor(function () {
+      article = articleOf(key);
+      return article && all(article, '[role="button"]').filter(function (button) {
+        return button.closest('[role="article"]') === article && /^(edit, delete|επεξεργασία, διαγραφή)/i.test(button.getAttribute('aria-label') || '');
+      })[0];
+    }, 12000, function (menu) {
+      var boxesBefore = new Set(boxes());
+      press(menu);
+      waitFor(function () {
+        return all(document, '[role="menuitem"]').filter(function (item) {
+          return shown(item) && /^(edit|επεξεργασία)$/i.test(labelOf(item));
+        })[0];
+      }, 6000, function (item) {
+        press(item);
+        waitFor(function () {
+          return boxes().filter(function (candidate) {
+            return !boxesBefore.has(candidate) && squeezed(candidate.textContent) === squeezed(was);
+          })[0];
+        }, 6000, function (found) {
+          box = found;
+          retype(box, text, giveUp, function () {
+            confirm('edit', function () {
+              box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+            }, 15000, function () {
+              var now = articleOf(key);
+              return !shown(box) && !!now && squeezed(now.textContent).indexOf(squeezed(text)) >= 0;
+            });
+          });
+        }, function () {
+          note('boxes: ' + boxes().map(boxLabel).join(' | '));
+          giveUp('box');
+        });
+      }, function () {
+        note('menu: ' + all(document, '[role="menuitem"]').filter(shown).map(labelOf).join(' | '));
+        giveUp('menu');
+      });
+    }, function () { action = 'failed:button'; }, lookFor(key));
+  }
+
+  function retype(box, text, giveUp, then) {
+    var fill = function (way) {
+      box.focus();
+      window.getSelection().selectAllChildren(box);
+      // The page's editor hears of a changed selection a moment later.
+      setTimeout(function () { safely(way); }, 150);
+    };
+    var right = function () { return squeezed(box.textContent) === squeezed(text); };
+    fill(function () {
+      var data = new DataTransfer();
+      data.setData('text/plain', text);
+      box.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+    });
+    setTimeout(function () {
+      if (!right()) fill(function () { document.execCommand('insertText', false, text); });
+      setTimeout(function () { if (right()) then(); else giveUp('typing'); }, 800);
+    }, 800);
   }
 
   var probed = [];
@@ -1264,6 +1363,12 @@
       if (action === 'working') return 'busy';
       action = 'working';
       safely(function () { write(key, text); });
+      return 'started';
+    },
+    edit: function (key, was, text) {
+      if (action === 'working') return 'busy';
+      action = 'working';
+      safely(function () { edit(key, was, text); });
       return 'started';
     },
     state: function () {

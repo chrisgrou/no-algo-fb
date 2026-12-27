@@ -42,6 +42,8 @@ class Interactions(private val context: Context) {
     /** What the page looked like the last few times something failed, for the diagnostics. */
     val failures = ArrayDeque<String>()
 
+    private var running = 0
+    private var onIdle: (() -> Unit)? = null
     private val reactions = mutableStateMapOf<String, Int>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -71,17 +73,47 @@ class Interactions(private val context: Context) {
         if (text.isEmpty() || controller.sending) return
         controller.sending = true
         controller.sendError = null
+        val edited = controller.editing
+        if (edited != null) {
+            val was = JSONObject.quote(edited.body.text)
+            val call = "edit(${JSONObject.quote(edited.id)}, $was, ${JSONObject.quote(text)})"
+            run(controller, call, temporary = false) { result ->
+                controller.sending = false
+                if (result == "done") {
+                    controller.showEdited(edited.id, text)
+                    controller.stopEditing()
+                } else {
+                    controller.sendError = explain(result)
+                    tell(result)
+                }
+            }
+            return
+        }
         val key = controller.replyTo?.let { JSONObject.quote(it.id) } ?: "null"
         run(controller, "write($key, ${JSONObject.quote(text)})", temporary = false) { result ->
             controller.sending = false
             if (result == "done") {
                 controller.draft = ""
-                controller.replyTo = null
+                controller.answer(null)
             } else {
                 controller.sendError = explain(result)
                 tell(result)
             }
         }
+    }
+
+    /** Loads a post's page anew; what it says then counts, not what was pressed here. */
+    fun refresh(controller: CommentsController) {
+        if (controller.pending > 0) return
+        controller.ids().forEach { reactions.remove(it) }
+        controller.load()
+    }
+
+    /** Runs [then] once no page is busy: at once, or when the last action is over. Null
+     *  forgets about it. Stopping the pages in the middle was seen to lose a reaction. */
+    fun whenIdle(then: (() -> Unit)?) {
+        if (running == 0) then?.invoke() else onIdle = then
+        if (then == null) onIdle = null
     }
 
     /** For a post's screen that is being left: its page stays until it has nothing to do. */
@@ -97,6 +129,7 @@ class Interactions(private val context: Context) {
 
     private fun run(controller: CommentsController, call: String, temporary: Boolean, then: (String) -> Unit) {
         controller.pending++
+        running++
         scope.launch {
             val result = controller.perform(call)
             if (result != "done") {
@@ -108,6 +141,11 @@ class Interactions(private val context: Context) {
                 if (failures.size > MAX_FAILURES) failures.removeFirst()
             }
             controller.pending--
+            running--
+            if (running == 0) {
+                onIdle?.invoke()
+                onIdle = null
+            }
             then(result)
             // Either made for this, or left by its screen while it was busy.
             if (controller.pending == 0 && (temporary || controller in sessions)) {
@@ -121,6 +159,7 @@ class Interactions(private val context: Context) {
         "unconfirmed" -> "Δεν ήρθε επιβεβαίωση. Έλεγξε στο Facebook πριν ξαναδοκιμάσεις."
         "failed:button", "failed:box" ->
             "Δεν βρήκα με σιγουριά πού να πατήσω, δεν έγινε τίποτα. Στείλε διαγνωστικά από τις Ρυθμίσεις."
+        "failed:menu" -> "Δεν βρήκα την επεξεργασία στη σελίδα. Στείλε διαγνωστικά από τις Ρυθμίσεις."
         "failed:picker" -> "Δεν άνοιξαν οι αντιδράσεις στη σελίδα."
         "failed:typing" -> "Το κείμενο δεν γράφτηκε στη σελίδα."
         "failed:refused" -> "Το Facebook δεν το δέχτηκε."

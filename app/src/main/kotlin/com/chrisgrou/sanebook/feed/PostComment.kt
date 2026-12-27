@@ -15,6 +15,8 @@ data class PostComment(
     val timeSeconds: Long,
     val myReaction: Int?,
     val replies: Int?,
+    /** Written by the user, who can change it. */
+    val mine: Boolean = false,
 )
 
 /** A comment in its place in the discussion. */
@@ -48,6 +50,7 @@ fun parseComments(json: String): List<PostComment> {
                 timeSeconds = item.optLong("time", 0L),
                 myReaction = item.count("myReaction"),
                 replies = item.count("replies"),
+                mine = item.optBoolean("mine"),
             )
         }.getOrNull()
     }

@@ -1,6 +1,10 @@
 package com.chrisgrou.sanebook.feed
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -112,8 +116,22 @@ fun PostScreen(
         }
     }
     fun replyTo(comment: PostComment) {
-        controller.replyTo = comment
+        controller.answer(comment)
         wantsBox = true
+    }
+    val pull = rememberPullToRefreshState()
+    fun refresh() {
+        if (interactions != null) interactions.refresh(controller) else controller.load()
+    }
+    if (pull.isRefreshing) {
+        LaunchedEffect(Unit) {
+            refresh()
+            // Refused while something is being sent.
+            if (controller.status != FeedStatus.Loading) pull.endRefresh()
+        }
+    }
+    LaunchedEffect(status) {
+        if (status != FeedStatus.Loading) pull.endRefresh()
     }
 
     BackHandler(onBack = onBack)
@@ -141,10 +159,10 @@ fun PostScreen(
                 actions = {
                     PostMenu(post, isListed, onOpenLink, onAdd, onRemove) { close ->
                         DropdownMenuItem(
-                            text = { Text("Φόρτωση των σχολίων ξανά") },
+                            text = { Text("Ανανέωση") },
                             onClick = {
                                 close()
-                                controller.load()
+                                refresh()
                             },
                         )
                         DropdownMenuItem(
@@ -164,7 +182,8 @@ fun PostScreen(
                     text = controller.draft,
                     onText = { controller.draft = it },
                     replyingTo = controller.replyTo?.body?.author,
-                    onCancelReply = { controller.replyTo = null },
+                    editing = controller.editing != null,
+                    onCancelReply = { controller.answer(null) },
                     sending = controller.sending,
                     error = controller.sendError,
                     onSend = { interactions?.send(controller) },
@@ -176,7 +195,7 @@ fun PostScreen(
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(Modifier.fillMaxSize().padding(padding).clipToBounds().nestedScroll(pull.nestedScrollConnection)) {
             HiddenPage(
                 controller.webView,
                 loading = status == FeedStatus.Loading || status == FeedStatus.LoadingMore ||
@@ -205,7 +224,7 @@ fun PostScreen(
                                 onOpenSource = onOpenSource,
                                 onOpenLink = onOpenLink,
                                 onCompose = {
-                                    controller.replyTo = null
+                                    controller.answer(null)
                                     wantsBox = true
                                 },
                                 open = controller,
@@ -237,6 +256,10 @@ fun PostScreen(
                                     { held = null },
                                     onOpenSource,
                                     onReply = { replyTo(row.comment) },
+                                    onEdit = {
+                                        controller.startEditing(row.comment)
+                                        wantsBox = true
+                                    },
                                 )
                             }
                         }
@@ -256,6 +279,9 @@ fun PostScreen(
                         CommentsFooter(controller, onLogin)
                     }
                 }
+            }
+            if (pull.isRefreshing || pull.progress > 0f) {
+                PullToRefreshContainer(pull, Modifier.align(Alignment.TopCenter))
             }
         }
     }
@@ -409,6 +435,7 @@ internal fun ReplyBar(
     reaction: Int?,
     onReact: (Int?) -> Unit,
     focus: FocusRequester = remember { FocusRequester() },
+    editing: Boolean = false,
 ) {
     var picking by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp) {
@@ -421,10 +448,10 @@ internal fun ReplyBar(
                     }
                 }
             }
-            AnimatedVisibility(replyingTo != null) {
+            AnimatedVisibility(replyingTo != null || editing) {
                 Row(Modifier.padding(start = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Απάντηση σε ${replyingTo.orEmpty()}",
+                        if (editing) "Επεξεργασία του σχολίου σου" else "Απάντηση σε ${replyingTo.orEmpty()}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -432,7 +459,7 @@ internal fun ReplyBar(
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = onCancelReply) {
-                        Icon(Icons.Filled.Close, contentDescription = "Ακύρωση απάντησης")
+                        Icon(Icons.Filled.Close, contentDescription = "Ακύρωση")
                     }
                 }
             }
@@ -484,7 +511,7 @@ internal fun ReplyBar(
                     sending -> Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                     }
-                    text.isNotBlank() || replyingTo != null -> IconButton(onClick = onSend, enabled = text.isNotBlank()) {
+                    text.isNotBlank() || replyingTo != null || editing -> IconButton(onClick = onSend, enabled = text.isNotBlank()) {
                         Icon(Icons.Filled.Send, contentDescription = "Αποστολή")
                     }
                     else -> IconButton(onClick = { picking = !picking }) {
@@ -543,13 +570,9 @@ private fun CommentsFooter(controller: CommentsController, onLogin: () -> Unit) 
             }
             FeedStatus.Idle, FeedStatus.NoMore -> when {
                 rows.isEmpty() -> Text("Κανένα σχόλιο ακόμα")
-                accountedFor < expected -> {
-                    Text(
-                        "Ήρθαν $accountedFor από τα $expected σχόλια που μετράει το Facebook.",
-                        textAlign = TextAlign.Center,
-                    )
-                    OutlinedButton(onClick = controller::loadMore) { Text("Ψάξε κι άλλα") }
-                }
+                // Facebook counts some it shows to nobody, so a few missing mean nothing.
+                expected - accountedFor > maxOf(2, expected / 10) ->
+                    TextButton(onClick = controller::loadMore) { Text("Φόρτωσε κι άλλα σχόλια") }
                 else -> Text("Αυτά ήταν όλα", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
