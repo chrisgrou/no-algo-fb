@@ -343,7 +343,7 @@ class CommentsController(context: Context, initialPost: FeedPost, initialSort: C
     }
 
     /** Everything a reload brings anew. */
-    fun ids(): List<String> = comments.keys + post.id
+    fun ids(): Set<String> = comments.keys + post.id
 
     private fun loginNeeded() {
         job?.cancel()
