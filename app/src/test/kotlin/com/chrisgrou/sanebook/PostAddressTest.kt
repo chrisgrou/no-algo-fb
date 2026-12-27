@@ -39,8 +39,16 @@ class PostAddressTest {
     }
 
     @Test
+    fun reel() {
+        val reel = postAt("$fb/reel/2382179839237844/?comment_id=3&notif_id=4")!!
+        assertEquals("2382179839237844", reel.post.id)
+        assertEquals("3", reel.commentId)
+    }
+
+    @Test
     fun otherPagesOpenAsTheyAre() {
         assertNull(postAt("$fb/groups/53/"))
-        assertNull(postAt("$fb/reel/12/"))
+        assertNull(postAt("$fb/reel/"))
+        assertNull(postAt("$fb/olympiacosbc"))
     }
 }

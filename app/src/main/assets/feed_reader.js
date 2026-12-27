@@ -21,8 +21,9 @@
   if (window.__ffwFeed) return;
 
   var READS_NOTIFICATIONS = window.__ffwReads === 'notifications';
-  var SURVEYS = window.__ffwReads === 'survey';
-  var READS_POSTS = window.__ffwReads !== 'comments' && !READS_NOTIFICATIONS && !SURVEYS;
+  // A page of search results: posts like any other, and the groups, pages and people found.
+  var SEARCHES = window.__ffwReads === 'search';
+  var READS_POSTS = window.__ffwReads !== 'comments' && !READS_NOTIFICATIONS;
   var MAX_NODES = 60000;
   var sizes = {};
   var pending = {};
@@ -497,6 +498,10 @@
         (typeof feedback.total_reply_count === 'number' ? feedback.total_reply_count : null),
     };
     // A thinner copy must not take away what a fuller one brought.
+    if (WANTED_REEL && fresh.post) {
+      reelTarget = reelTarget || fresh.post;
+      if (fresh.post === reelTarget) fresh.post = WANTED_REEL;
+    }
     var known = sentComments[key];
     if (known) {
       Object.keys(fresh).forEach(function (name) {
@@ -568,22 +573,48 @@
   }
 
   function read(root) {
-    if (SURVEYS) {
-      surveyRoot(root);
-      return;
-    }
     if (READS_NOTIFICATIONS) {
       collectNotifications(root);
       return;
     }
     if (READS_POSTS) {
+      if (SEARCHES) collectFound(root);
       collect(root);
       return;
     }
     noteStories(root);
     if (WANTED_PHOTO) notePhoto(root);
+    if (WANTED_REEL) noteReel(root);
     collectComments(root);
   }
+
+  // The groups, pages and people of a page of results (names as in a capture).
+  var foundSources = {};
+
+  function collectFound(root) {
+    var before = Object.keys(foundSources).length;
+    each(root, function (key, value) {
+      if (!isObject(value) || value.__typename !== 'SearchProfileViewModel') return false;
+      var profile = value.profile || {};
+      var url = profile.url || profile.profile_url;
+      if (!profile.id || !profile.name || typeof url !== 'string' || foundSources[profile.id]) return false;
+      foundSources[profile.id] = {
+        order: ++foundCount, name: profile.name, url: url, group: profile.__typename === 'Group',
+        picture: at(profile, 'profile_picture', 'uri'),
+        detail: at(value, 'primary_snippet_text_with_entities', 'text') || (value.meta_snippet_configs || []).map(function (snippet) {
+          return at(snippet, 'text_with_entities', 'text');
+        }).filter(Boolean).join(' · ') || null,
+      };
+      return false;
+    });
+    var ids = Object.keys(foundSources);
+    stats.found = ids.length;
+    if (ids.length === before) return;
+    // Numbers as keys lose their order, so each says when it came.
+    window.FeedReader.onFound(JSON.stringify(ids.map(function (id) { return foundSources[id]; })
+      .sort(function (a, b) { return a.order - b.order; })));
+  }
+  var foundCount = 0;
 
   // A photo opened on its own, with its own comments. The names under "owner" and
   // "message" are not from a capture; without them there is still the picture.
@@ -617,6 +648,81 @@
     photo.sent = told;
     window.FeedReader.onPosts(JSON.stringify([post]));
   }
+
+  // A reel known only by its address, as from a notification. The video says who owns it and
+  // the owner's name is elsewhere under the same id; its count and the user's reaction are on
+  // its buttons (all from a capture). Its caption was not in one: taken from the smallest
+  // thing that holds this video, no other, and a message.
+  var WANTED_REEL = (/\/reel\/(\d+)/.exec(String(WANTED.url || '')) || [])[1];
+  if (WANTED_REEL !== String(WANTED.id)) WANTED_REEL = null;
+  var reel = { video: null, videoUrl: null, picture: null, owner: null, text: '', textLinks: [], time: null, sent: '' };
+  var people = {};
+  // What the comments of this reel say they are on: a number that is not the video's.
+  var reelTarget = null;
+
+  function noteReel(root) {
+    each(root, function (key, value) {
+      if (!isObject(value)) return false;
+      if (value.__typename === 'User' && value.id && value.name) {
+        var known = people[value.id] = people[value.id] || {};
+        known.name = value.name;
+        known.picture = known.picture || at(value, 'displayPicture', 'uri') || at(value, 'profile_picture', 'uri');
+        known.url = known.url || profileOf(value);
+      }
+      if (value.__typename === 'Video' && String(value.id) === WANTED_REEL) {
+        reel.video = { width: value.width || (reel.video || {}).width || 0, height: value.height || (reel.video || {}).height || 0 };
+        reel.videoUrl = reel.videoUrl || videoOf(value);
+        reel.picture = reel.picture || (pictureOf(value) || {}).uri || value.first_frame_thumbnail || null;
+        reel.owner = reel.owner || at(value, 'owner', 'id');
+      }
+      return false;
+    });
+    safely(function () { noteCaption(root); });
+    tellReel();
+  }
+
+  function noteCaption(root) {
+    if (reel.text) return;
+    (function look(node, depth) {
+      var held = { ours: false, other: false };
+      if (depth > 60) return held;
+      if (node.__typename === 'Video' && node.id) held[String(node.id) === WANTED_REEL ? 'ours' : 'other'] = true;
+      Object.keys(node).forEach(function (key) {
+        if (!isObject(node[key])) return;
+        var inside = look(node[key], depth + 1);
+        held.ours = held.ours || inside.ours;
+        held.other = held.other || inside.other;
+      });
+      if (held.ours && !held.other && !reel.text) {
+        var message = find(node, function (key, value) { return key === 'message' && isObject(value) && value.text ? value : null; });
+        if (message) {
+          reel.text = message.text;
+          reel.textLinks = linksIn(message.text, [message]);
+        }
+        reel.time = reel.time || find(node, function (key, value) { return key === 'creation_time' && typeof value === 'number' ? value : null; });
+      }
+      return held;
+    })(root, 0);
+  }
+
+  function tellReel() {
+    var owner = people[reel.owner];
+    if (!reel.picture || !owner) return;
+    var button = reactButton(null);
+    var given = button ? reactionShown(labelOf(button)) : null;
+    var counted = ofWantedPost(all(document, '[role="button"]').filter(function (b) { return shown(b) && OPENS_BOX.test(labelOf(b)); }));
+    var count = counted && /,\s*(\d+)\s+comment/i.exec(counted.getAttribute('aria-label') || '');
+    var post = { id: WANTED_REEL, url: WANTED.url, author: owner.name, authorPicture: owner.picture, authorUrl: owner.url,
+      text: reel.text, textLinks: reel.textLinks, link: null, time: reel.time, comments: count ? Number(count[1]) : null, group: null,
+      media: [{ uri: reel.picture, width: reel.video.width, height: reel.video.height, video: true, videoUrl: reel.videoUrl }],
+      myReaction: given >= 0 ? given : null, reactionKnown: given !== null, target: null };
+    var told = JSON.stringify(post);
+    if (told === reel.sent) return;
+    reel.sent = told;
+    window.FeedReader.onPosts(JSON.stringify([post]));
+  }
+  // The buttons come later than the data.
+  if (WANTED_REEL) [1500, 3500, 7000].forEach(function (ms) { setTimeout(function () { safely(tellReel); }, ms); });
 
   // How many notifications are new, as Facebook's own bell has it on the page of the feed.
   // Not seen in a capture with any: the bell's name, else the "(3)" before the page's title.
@@ -767,9 +873,30 @@
     note('answer ' + status + (ok ? ' ok' : ' refused'));
   }
 
+  var uploads = { started: 0, finished: 0, failed: 0 };
+
+  function carriesFile(body) {
+    if (!body) return false;
+    if (body instanceof Blob) return true;
+    if (!(body instanceof FormData)) return false;
+    var found = false;
+    body.forEach(function (value) { if (value instanceof Blob) found = true; });
+    return found;
+  }
+
+  function uploaded(status) {
+    if (status >= 200 && status < 300) uploads.finished++; else uploads.failed++;
+    note('upload ' + status);
+  }
+
   var nativeSend = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.send = function (body) {
     var kind = mutationIn(body);
+    safely(function () {
+      if (!attaching || !carriesFile(body)) return;
+      uploads.started++;
+      this.addEventListener('loadend', function () { uploaded(this.status); });
+    }.bind(this));
     if (kind) {
       this.addEventListener('loadend', function () {
         var xhr = this;
@@ -801,6 +928,10 @@
   var nativeFetch = window.fetch;
   window.fetch = function (input) {
     var promise = nativeFetch.apply(this, arguments);
+    if (attaching && carriesFile(arguments[1] && arguments[1].body)) {
+      uploads.started++;
+      promise.then(function (response) { uploaded(response.status); }, function () { uploaded(0); });
+    }
     var kind = mutationIn(arguments[1] && arguments[1].body);
     if (kind) {
       promise.then(function (response) {
@@ -822,7 +953,7 @@
       if (seenScripts.has(scripts[i])) continue;
       seenScripts.add(scripts[i]);
       var text = scripts[i].textContent || '';
-      var worth = SURVEYS || (READS_NOTIFICATIONS ? /notif/i.test(text)
+      var worth = (SEARCHES && text.indexOf('SearchProfileViewModel') >= 0) || (READS_NOTIFICATIONS ? /notif/i.test(text)
         : text.indexOf('post_id') >= 0 || (!READS_POSTS && (text.indexOf('"Comment"') >= 0 || text.indexOf(WANTED.id) >= 0)));
       if (!worth) continue;
       stats.embedded++;
@@ -843,14 +974,14 @@
   // shortened and anything resembling a token, tracking blob or signed URL removed.
   var SECRET_KEY = /track|token|encrypt|cursor|dtsg|session|signature|hash|client_id|payload|ft_ent|serialized/i;
 
-  function skeleton(root, most) {
+  function skeleton(root) {
     var lines = [];
     (function visit(node, path, depth) {
       if (depth > 22) return;
       var isArray = Array.isArray(node);
       var keys = Object.keys(node);
       if (isArray) keys = keys.slice(0, 2);
-      for (var i = 0; i < keys.length && lines.length < (most || 900); i++) {
+      for (var i = 0; i < keys.length && lines.length < 900; i++) {
         var value = node[keys[i]];
         var here = path + (isArray ? '[' + keys[i] + ']' : '.' + keys[i]);
         if (value === null || /^__(module|is[A-Z])/.test(keys[i]) || keys[i] === 'ghl_label') continue;
@@ -916,9 +1047,10 @@
     /^(haha|χαχα)$/i, /^(wow|ουάου)$/i, /^(sad|λυπάμαι)$/i, /^(angry|έξαλλος.*)$/i];
   var REMOVES = /^(remove|αφαίρεση|κατάργηση)\s+/i;
   var REPLY_BUTTON = /^(reply|απάντηση|απαντήστε)$/i;
-  var COMMENT_BOX = /comment|σχόλι|σχολί/i;
+  // In some groups a post is a question and its box says "Write an answer…" (from a capture).
+  var COMMENT_BOX = /comment|answer|σχόλι|σχολί/i;
   var REPLY_BOX = /reply|απάντ|απαντ/i;
-  var SEND_BUTTON = /^(post comment|δημοσίευση σχολίου)$/i;
+  var SEND_BUTTON = /^(post (comment|answer)|δημοσίευση σχολίου)$/i;
   var OPENS_BOX = /^(comment|comment on .+|leave a comment|σχόλιο|σχολιάστε)$/i;
 
   var action = 'idle';
@@ -1339,8 +1471,14 @@
     }, function () { note('the new one is not to be seen'); });
   }
 
-  function type(box, text, parent) {
-    var has = function () { return squeezed(box.textContent).indexOf(squeezed(text)) >= 0; };
+  // Adds to the end of what the box holds.
+  function insert(box, text, then, otherwise) {
+    var before = squeezed(box.textContent);
+    var wanted = squeezed(text);
+    var has = function () {
+      var now = squeezed(box.textContent);
+      return now.length >= before.length + wanted.length && now.indexOf(wanted) >= 0;
+    };
     box.focus();
     var selection = window.getSelection();
     selection.selectAllChildren(box);
@@ -1350,11 +1488,216 @@
     box.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
     setTimeout(function () {
       if (!has()) safely(function () { box.focus(); document.execCommand('insertText', false, text); });
-      setTimeout(function () {
-        if (!has()) { action = 'failed:typing'; return; }
-        confirm('comment', function () { send(box); }, 15000, null, function () { announce(text, parent); });
-      }, 500);
+      setTimeout(function () { if (has()) then(); else otherwise(); }, 500);
     }, 500);
+  }
+
+  function empty(box) {
+    box.focus();
+    window.getSelection().selectAllChildren(box);
+    // The page's editor hears of a changed selection a moment later.
+    setTimeout(function () { safely(function () { document.execCommand('delete'); }); }, 150);
+  }
+
+  // What a box offers after "@" and some letters (from a capture): options in a list called
+  // "Mentions suggestions", each a name with something about it below.
+  function options() {
+    return all(document, '[role="listbox"] [role="option"]').filter(function (option) {
+      var list = option.closest('[aria-label^="Mentions"]');
+      return list && shown(option);
+    }).map(function (option) {
+      var blocks = [];
+      var walker = document.createTreeWalker(option, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        var node = walker.currentNode;
+        if (!node.data.trim() || node.parentElement.closest('svg')) continue;
+        // A name can be in pieces, with the letters typed in bold.
+        var block = node.parentElement;
+        while (block !== option && /^inline$/.test(getComputedStyle(block).display)) block = block.parentElement;
+        var last = blocks[blocks.length - 1];
+        if (last && last.block === block) last.text += node.data; else blocks.push({ block: block, text: node.data });
+      }
+      var image = option.querySelector('image');
+      return {
+        element: option,
+        name: blocks.length ? blocks[0].text.trim() : '',
+        detail: blocks.slice(1).map(function (b) { return b.text.trim(); }).join(' ').replace(/^·\s*/, ''),
+        picture: image && (image.getAttribute('xlink:href') || image.getAttribute('href')),
+      };
+    }).filter(function (option) { return option.name; });
+  }
+
+  function ats(box) { return (box.textContent.match(/@/g) || []).length; }
+
+  // Writes "@" and the letters the name was found with, and picks it from the list. It has
+  // been picked once the "@" is gone, the name is there and the list has closed.
+  function mention(box, part, then, otherwise) {
+    var before = ats(box);
+    insert(box, '@' + part.query, function () {
+      waitFor(function () {
+        return options().filter(function (o) { return o.name === part.mention && (!part.detail || o.detail === part.detail); })[0];
+      }, 8000, function (option) {
+        var picked = function () {
+          return ats(box) <= before && !options().length && squeezed(box.textContent).indexOf(squeezed(part.mention)) >= 0;
+        };
+        var ways = [
+          function () { press(option.element.querySelector('[tabindex]') || option.element); },
+          function () { hover(option.element); press(option.element); },
+          // Tab picks the marked one. Never Enter: with the list gone it would send.
+          function () {
+            for (var i = 0; i < 12 && option.element.getAttribute('aria-selected') !== 'true'; i++) key(box, 'ArrowDown', 40);
+            if (option.element.getAttribute('aria-selected') === 'true') key(box, 'Tab', 9);
+          },
+        ];
+        (function attempt(next) {
+          if (picked()) { note('mentioned'); then(); return; }
+          if (next >= ways.length || !option.element.isConnected) { note('not mentioned: "' + box.textContent.slice(-40) + '"'); otherwise(); return; }
+          note('mention, way ' + next + ': ' + anatomy(option.element).slice(0, 200));
+          safely(ways[next]);
+          setTimeout(function () { attempt(next + 1); }, 1200);
+        })(0);
+      }, function () {
+        note('offered: ' + options().map(function (o) { return o.name + '/' + o.detail; }).join(' | '));
+        otherwise();
+      });
+    }, otherwise);
+  }
+
+  function key(element, name, code) {
+    ['keydown', 'keyup'].forEach(function (type) {
+      element.dispatchEvent(new KeyboardEvent(type, { key: name, code: name, keyCode: code, which: code, bubbles: true, cancelable: true }));
+    });
+  }
+
+  // The one thing like that in the form around a box.
+  function beside(box, selector, test) {
+    for (var node = box.parentElement, level = 0; node && level < 14; node = node.parentElement, level++) {
+      if (all(node, '[role="textbox"]').length > 1) return null;
+      var found = all(node, selector).filter(test || function () { return true; });
+      if (found.length) return found.length === 1 ? found[0] : null;
+    }
+    return null;
+  }
+
+  function photoInput(box) {
+    return beside(box, 'input[type="file"]', function (input) { return /image/.test(input.accept); });
+  }
+
+  function gifButton(box) {
+    return beside(box, '[role="button"]', function (button) { return shown(button) && /^comment with a gif$/i.test(labelOf(button)); });
+  }
+
+  // A picture handed over by the app, in pieces of base64.
+  var photoParts = [];
+  var attaching = false;
+
+  // Gives the form the file as if chosen, and waits until it has been sent up.
+  function attach(box, then, otherwise) {
+    var input = photoInput(box);
+    if (!input) { otherwise('nophoto'); return; }
+    var raw = atob(photoParts.join(''));
+    photoParts = [];
+    var bytes = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    var data = new DataTransfer();
+    data.items.add(new File([bytes], 'photo.jpg', { type: 'image/jpeg' }));
+    var before = { started: uploads.started, finished: uploads.finished, failed: uploads.failed };
+    attaching = true;
+    note('attach ' + bytes.length);
+    input.files = data.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    var stop = function () { attaching = false; otherwise('photo'); };
+    waitFor(function () {
+      if (uploads.failed > before.failed) return 'failed';
+      return uploads.started > before.started && uploads.finished - before.finished >= uploads.started - before.started ? 'done' : null;
+    }, 60000, function (result) {
+      if (result === 'failed') { stop(); return; }
+      attaching = false;
+      // The form takes in what came back.
+      setTimeout(function () { safely(then); }, 1500);
+    }, stop);
+  }
+
+  // [parts]: pieces of text and mentions, in order.
+  function type(box, parts, parent, withPhoto) {
+    var plain = parts.map(function (part) { return part.mention || part.text; }).join('');
+    var giveUp = function (why) {
+      safely(function () { empty(box); });
+      action = 'failed:' + why;
+    };
+    var finish = function () {
+      confirm('comment', function () { send(box); }, 15000, null, withPhoto ? null : function () { announce(plain, parent); });
+    };
+    (function next(index) {
+      var part = parts[index];
+      if (!part) {
+        if (withPhoto) attach(box, finish, giveUp); else finish();
+        return;
+      }
+      var go = function () { next(index + 1); };
+      if (part.mention) { mention(box, part, go, function () { giveUp('mention'); }); return; }
+      // A picked name may bring its own space.
+      var text = /\s$/.test(box.textContent) ? part.text.replace(/^ /, '') : part.text;
+      if (!text) go(); else insert(box, text, go, function () { giveUp('typing'); });
+    })(0);
+  }
+
+  // ---- GIFs: Facebook's own picker, a dialog "Choose a GIF" with a field to search in and
+  // buttons "Send GIF: …" (from a capture). Pressing one sends it at once.
+  function gifDialog() {
+    return all(document, '[role="dialog"]').filter(function (d) { return shown(d) && /^choose a gif$/i.test(d.getAttribute('aria-label') || ''); })[0];
+  }
+
+  function gifsShown() {
+    var dialog = gifDialog();
+    return !dialog ? [] : all(dialog, '[role="button"]').filter(function (b) { return /^send gif/i.test(b.getAttribute('aria-label') || ''); })
+      .map(function (button) {
+        var image = button.querySelector('img');
+        return { element: button, label: button.getAttribute('aria-label').replace(/^send gif:\s*/i, ''), src: image ? image.src : '' };
+      });
+  }
+
+  function openGifs(box, query, then, otherwise) {
+    var search = function (dialog) {
+      var field = dialog.querySelector('input');
+      if (field && field.value !== query) {
+        // The page only hears of a value set past its own bookkeeping.
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, query);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      then();
+    };
+    var open = gifDialog();
+    if (open) { search(open); return; }
+    var button = gifButton(box);
+    if (!button) { otherwise(); return; }
+    press(button);
+    waitFor(function () { return gifDialog() && gifsShown().length ? gifDialog() : null; }, 10000, search, otherwise);
+  }
+
+  function closeGifs() {
+    var dialog = gifDialog();
+    if (dialog) key(dialog.querySelector('input') || dialog, 'Escape', 27);
+  }
+
+  function sendGif(target, query, src, label) {
+    // The open one may belong to another box.
+    closeGifs();
+    setTimeout(function () {
+      safely(function () {
+        withBox(target, function (box) {
+          // Left from looking names up; it could go out with the picture.
+          if (!target && suggesting) { suggesting = false; empty(box); }
+          openGifs(box, query, function () {
+            waitFor(function () {
+              return gifsShown().filter(function (g) { return src ? g.src === src : g.label === label; })[0];
+            }, 10000, function (gif) {
+              confirm('comment', function () { press(gif.element); }, 20000);
+            }, function () { note('gifs: ' + gifsShown().length); closeGifs(); action = 'failed:gif'; });
+          }, function () { action = 'failed:nogif'; });
+        });
+      });
+    }, 800);
   }
 
   function send(box) {
@@ -1383,10 +1726,22 @@
     }));
   }
 
-  function write(key, text) {
+  function write(key, parts, withPhoto) {
+    withBox(key, function (box) {
+      var start = function () { type(box, parts, key ? threadOf(key) : null, withPhoto); };
+      if (key || !suggesting) { start(); return; }
+      // Left from looking names up.
+      suggesting = false;
+      empty(box);
+      setTimeout(function () { safely(start); }, 700);
+    });
+  }
+
+  // Hands over the box for a comment on the post, or for a reply to [key].
+  function withBox(key, then) {
     if (!key) {
       var opened = false;
-      waitFor(postBox, 12000, function (box) { type(box, text, null); }, function () { action = 'failed:box'; },
+      waitFor(postBox, 12000, then, function () { action = 'failed:box'; },
         function () {
           if (opened) return;
           var button = ofWantedPost(all(scope(), '[role="button"]').filter(function (candidate) {
@@ -1419,7 +1774,7 @@
         if (named.length === 1) return named[0];
         var focused = now.filter(function (box) { return box === document.activeElement; })[0];
         return focused && REPLY_BOX.test(boxLabel(focused)) ? focused : null;
-      }, 6000, function (box) { type(box, text, threadOf(key)); }, function () { action = 'failed:box'; });
+      }, 6000, then, function () { action = 'failed:box'; });
     }, function () { action = 'failed:button'; }, lookFor(key));
   }
 
@@ -1589,6 +1944,10 @@
     }, 800);
   }
 
+  // Whether the post's box holds what was typed to look a name up.
+  var suggesting = false;
+  var suggestTurn = 0;
+
   var probed = [];
   var reelOpened = false;
 
@@ -1616,110 +1975,7 @@
       '\nafter hovering like: ' + JSON.stringify(probed);
   }
 
-  // ---- Writes down what pages not read yet look like, so that reading them is built on
-  // that and not on guesses. Types into a comment box and opens its pickers; sends nothing.
-  var kinds = {};
-  var kindSamples = {};
-  var surveyed = [];
-  var TELLING = /search|serp|^(Group|Page|User|Video|Photo|Story)$|reel|playable|mention|typeahead|gif|sticker|short/i;
-
-  function surveyRoot(root) {
-    each(root, function (key, value) {
-      var kind = isObject(value) && value.__typename;
-      if (typeof kind !== 'string') return false;
-      kinds[kind] = (kinds[kind] || 0) + 1;
-      if (TELLING.test(kind)) {
-        var kept = kindSamples[kind] = kindSamples[kind] || [];
-        // The two fullest of each kind.
-        var size = Object.keys(value).length;
-        kept.push({ size: size, node: value });
-        kept.sort(function (a, b) { return b.size - a.size; });
-        kept.length = Math.min(kept.length, 2);
-      }
-      return false;
-    });
-  }
-
-  function describe(element) {
-    var box = element.getBoundingClientRect();
-    return element.tagName + '/' + (element.getAttribute('role') || '') + ' "' +
-      String(element.getAttribute('aria-label') || element.getAttribute('placeholder') || buttonText(element)).slice(0, 50) + '"' +
-      (box.width ? ' at ' + Math.round(box.left) + ',' + Math.round(box.top) + ' ' + Math.round(box.width) + 'x' + Math.round(box.height) : ' hidden');
-  }
-
-  // What is on the page after [act] that wasn't before.
-  function surveyChange(name, act, after) {
-    var before = new Set(all(document, '*'));
-    safely(act);
-    setTimeout(function () {
-      safely(function () {
-        var fresh = all(document, '*').filter(function (e) { return !before.has(e); });
-        surveyed.push('--- ' + name + ': ' + fresh.length + ' new, ' + fresh.filter(function (e) { return /^(IMG|VIDEO)$/.test(e.tagName); }).length + ' pictures');
-        fresh.filter(function (e) {
-          return e.getAttribute('role') || e.getAttribute('aria-label') || /^(INPUT|IMG|VIDEO)$/.test(e.tagName);
-        }).slice(0, 60).forEach(function (e) { surveyed.push(describe(e)); });
-        var first = fresh.filter(function (e) { return /^(option|gridcell|button|img)$/.test(e.getAttribute('role') || ''); })[0];
-        if (first) surveyed.push('first: ' + anatomy(first));
-      });
-      safely(after || function () {});
-    }, 4500);
-  }
-
-  function surveyBox() {
-    var root = scope();
-    return boxes().filter(function (box) {
-      return (root === document || root.contains(box)) && COMMENT_BOX.test(boxLabel(box)) && !REPLY_BOX.test(boxLabel(box));
-    })[0];
-  }
-
-  function pressEscape() {
-    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown',
-      { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true }));
-  }
-
   window.__ffwFeed = {
-    survey: function () {
-      return 'location: ' + location.pathname + '\nstats: ' + JSON.stringify(stats) +
-        '\nkinds: ' + Object.keys(kinds).sort().map(function (k) { return k + ' ' + kinds[k]; }).join(', ') +
-        '\npage: ' + pageShape() + '\n' + surveyed.join('\n') +
-        Object.keys(kindSamples).slice(0, 14).map(function (kind) {
-          return kindSamples[kind].map(function (kept) { return '\n\n== ' + kind + '\n' + skeleton(kept.node, 130); }).join('');
-        }).join('');
-    },
-    surveyFiles: function () {
-      surveyed.push('--- file inputs');
-      all(document, 'input[type="file"]').forEach(function (input) {
-        var form = input.closest('form');
-        surveyed.push('accept ' + input.accept + (input.multiple ? ' multiple' : '') + (scope().contains(input) ? ' in the post' : ' elsewhere') +
-          ' beside: ' + (form ? all(form, '[role]').map(labelOf).join(' | ').slice(0, 200) : 'no form'));
-      });
-      return 'ok';
-    },
-    surveyMention: function () {
-      var box = surveyBox();
-      if (!box) { surveyed.push('no box to write in'); return 'no box'; }
-      surveyChange('after typing @Oly', function () {
-        box.focus();
-        var data = new DataTransfer();
-        data.setData('text/plain', '@Oly');
-        box.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
-        setTimeout(function () {
-          if (!box.textContent) document.execCommand('insertText', false, '@Oly');
-        }, 500);
-      }, function () {
-        surveyed.push('box holds "' + box.textContent + '" ' + box.innerHTML.replace(/class="[^"]*"/g, '').slice(0, 300));
-        pressEscape();
-        window.getSelection().selectAllChildren(box);
-        setTimeout(function () { document.execCommand('delete'); }, 200);
-      });
-      return 'ok';
-    },
-    surveyGif: function () {
-      var button = all(scope(), '[role="button"]').filter(function (b) { return shown(b) && /^comment with a gif$/i.test(labelOf(b)); }).pop();
-      if (!button) { surveyed.push('no GIF button'); return 'no button'; }
-      surveyChange('after the GIF button', function () { press(button); }, pressEscape);
-      return 'ok';
-    },
     // Rests the pointer on the first "Like" to see what appears. Presses nothing.
     probe: function () {
       var like = reactButton(null);
@@ -1746,10 +2002,64 @@
       safely(function () { react(key, wanted); });
       return 'started';
     },
-    write: function (key, text) {
+    write: function (key, parts, withPhoto) {
       if (action === 'working') return 'busy';
       action = 'working';
-      safely(function () { write(key, text); });
+      safely(function () { write(key, typeof parts === 'string' ? [{ text: parts }] : parts, withPhoto); });
+      return 'started';
+    },
+    // What the post's box takes besides text; empty while there is no box.
+    offers: function () {
+      var box = postBox();
+      return box ? 'box' + (photoInput(box) ? ' photo' : '') + (gifButton(box) ? ' gif' : '') : '';
+    },
+    photoPart: function (part, first) {
+      if (first) photoParts = [];
+      photoParts.push(part);
+      return 'ok';
+    },
+    // Looks names up in the post's own box, which is emptied before anything is written.
+    suggest: function (query) {
+      if (action === 'working') return 'busy';
+      var box = postBox();
+      if (!box) return 'no box';
+      suggesting = true;
+      var turn = ++suggestTurn;
+      empty(box);
+      setTimeout(function () {
+        if (turn === suggestTurn && action !== 'working') insert(box, '@' + query, function () {}, function () {});
+      }, 300);
+      return 'ok';
+    },
+    suggestions: function () {
+      return JSON.stringify(options().map(function (o) { return { name: o.name, detail: o.detail, picture: o.picture }; }));
+    },
+    endSuggesting: function () {
+      suggestTurn++;
+      var box = suggesting && action !== 'working' ? postBox() : null;
+      if (box) { suggesting = false; empty(box); }
+      return 'ok';
+    },
+    gifs: function (query) {
+      if (action === 'working') return 'busy';
+      var box = postBox();
+      if (!box) return 'no box';
+      openGifs(box, query, function () {}, function () {});
+      return 'ok';
+    },
+    gifList: function () {
+      return JSON.stringify(gifsShown().map(function (g) { return { label: g.label, src: g.src }; }));
+    },
+    moreGifs: function () {
+      var last = gifsShown().pop();
+      if (last) last.element.scrollIntoView({ block: 'end' });
+      return 'ok';
+    },
+    closeGifs: function () { if (action !== 'working') closeGifs(); return 'ok'; },
+    sendGif: function (key, query, src, label) {
+      if (action === 'working') return 'busy';
+      action = 'working';
+      safely(function () { sendGif(key, query, src, label); });
       return 'started';
     },
     remove: function (key) {
@@ -1831,6 +2141,7 @@
       return 'location: ' + location.origin + location.pathname + '\ntitle: ' + document.title +
         '\nstats: ' + JSON.stringify(stats) +
         '\nbells: ' + JSON.stringify(bells()) + ' unread: ' + unread +
+        (!WANTED_REEL ? '' : '\nreel: ' + JSON.stringify(reel).slice(0, 800)) +
         (!WANTED_PHOTO ? '' : '\nphoto: ' + JSON.stringify(photo).slice(0, 600)) +
         (!READS_NOTIFICATIONS ? '' : '\nshapes:\n' + Object.keys(notificationShapes).slice(0, 40).map(function (shape) {
           return notificationShapes[shape] + ' x ' + shape;
@@ -1854,7 +2165,7 @@
           .slice(0, 80).map(function (e) {
             return e.getAttribute('role') + ':' + String(e.getAttribute('aria-label') || '').slice(0, 40);
           })) +
-        '\nlast action: ' + action + ' answers: ' + JSON.stringify(answers) + '\nrequests: ' + mutations.join(' ') + '\ntrace:\n' + trace.join('\n')) +
+        '\nlast action: ' + action + ' answers: ' + JSON.stringify(answers) + ' uploads: ' + JSON.stringify(uploads) + '\nrequests: ' + mutations.join(' ') + '\ntrace:\n' + trace.join('\n')) +
         '\n\n' + samples.map(skeleton).join('\n\n=====\n\n');
     },
   };

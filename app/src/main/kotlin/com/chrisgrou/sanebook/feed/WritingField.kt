@@ -1,8 +1,12 @@
 package com.chrisgrou.sanebook.feed
 
+import android.annotation.SuppressLint
+import android.content.Context
 import android.text.Editable
 import android.text.InputType
+import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.inputmethod.InputMethodManager
@@ -19,7 +23,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 
-private const val MOST_LINES = 5
+// As much as its place allows; beyond that it scrolls inside.
+private const val MOST_LINES = 14
+
+private class NameSpan(color: Int) : ForegroundColorSpan(color)
+
+/** Tells where its cursor is. */
+@SuppressLint("ViewConstructor", "AppCompatCustomView")
+private class CaretEditText(context: Context) : EditText(context) {
+    var onCaret: ((Int) -> Unit)? = null
+
+    override fun onSelectionChanged(start: Int, end: Int) {
+        super.onSelectionChanged(start, end)
+        // Called by the constructor of what this is made from, before there is any.
+        onCaret?.invoke(end)
+    }
+}
 
 /**
  * Where comments are written: Android's own field and not Compose's, which on touch knows
@@ -33,15 +52,21 @@ fun WritingField(
     enabled: Boolean,
     focusRequest: Int,
     modifier: Modifier = Modifier,
+    /** For a [text] set from outside: where the cursor goes, the end if null. */
+    caret: Int? = null,
+    onCaret: (Int) -> Unit = {},
+    /** Picked names, shown in the colour of links. */
+    names: List<IntRange> = emptyList(),
 ) {
     val changed by rememberUpdatedState(onText)
+    val moved by rememberUpdatedState(onCaret)
     var field by remember { mutableStateOf<EditText?>(null) }
     val colors = MaterialTheme.colorScheme
     val size = MaterialTheme.typography.bodyMedium.fontSize.value
 
     AndroidView(
         factory = { context ->
-            EditText(context).apply {
+            CaretEditText(context).apply {
                 background = null
                 setPadding(0, 0, 0, 0)
                 minHeight = 0
@@ -54,6 +79,7 @@ fun WritingField(
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                     override fun afterTextChanged(s: Editable?) = changed(s?.toString().orEmpty())
                 })
+                onCaret = { moved(it) }
                 field = this
             }
         },
@@ -62,7 +88,11 @@ fun WritingField(
             // the cursor and break the keyboard's suggestions.
             if (view.text.toString() != text) {
                 view.setText(text)
-                view.setSelection(text.length)
+                view.setSelection((caret ?: text.length).coerceIn(0, text.length))
+            }
+            view.text.getSpans(0, view.text.length, NameSpan::class.java).forEach { view.text.removeSpan(it) }
+            names.filter { it.last < view.text.length }.forEach {
+                view.text.setSpan(NameSpan(colors.primary.toArgb()), it.first, it.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             view.hint = hint
             view.isEnabled = enabled

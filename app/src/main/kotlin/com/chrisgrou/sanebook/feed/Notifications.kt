@@ -128,7 +128,7 @@ data class PostAddress(
     val threadId: String?,
 )
 
-/** Null for what isn't a post or a photo: reels, profiles and the rest open as pages. */
+/** Null for what isn't a post, a photo or a reel: profiles and the rest open as pages. */
 fun postAt(url: String): PostAddress? {
     val uri = Uri.parse(url)
     val path = uri.pathSegments
@@ -140,6 +140,7 @@ fun postAt(url: String): PostAddress? {
         at >= 0 && at < path.lastIndex -> path.last()
         // A photo has comments of its own, apart from its post's.
         path.lastOrNull() == "photo" || path.lastOrNull() == "photo.php" -> uri.getQueryParameter("fbid")
+        path.size == 2 && path[0] == "reel" -> path[1].takeIf { id -> id.all(Char::isDigit) }
         path.lastOrNull() == "permalink.php" || path.lastOrNull() == "story.php" -> uri.getQueryParameter("story_fbid")
         else -> null
     } ?: return null

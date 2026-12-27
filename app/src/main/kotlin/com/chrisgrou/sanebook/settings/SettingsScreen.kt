@@ -48,9 +48,6 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenSources: () -> Unit,
     onSendDiagnostics: () -> Unit,
-    /** Null when none is under way. */
-    surveyProgress: String?,
-    onSurvey: () -> Unit,
     onOpenMuted: () -> Unit,
     onOpenSaved: () -> Unit,
 ) {
@@ -81,8 +78,6 @@ fun SettingsScreen(
         onOpenSources = onOpenSources,
         onCheckUpdate = updateViewModel::checkForUpdate,
         onSendDiagnostics = onSendDiagnostics,
-        surveyProgress = surveyProgress,
-        onSurvey = onSurvey,
         onOpenMuted = onOpenMuted,
         onOpenSaved = onOpenSaved,
     )
@@ -109,9 +104,6 @@ internal fun SettingsContent(
     onOpenSources: () -> Unit,
     onCheckUpdate: () -> Unit,
     onSendDiagnostics: () -> Unit,
-    /** Null when none is under way. */
-    surveyProgress: String?,
-    onSurvey: () -> Unit,
     onOpenMuted: () -> Unit,
     onOpenSaved: () -> Unit,
 ) {
@@ -165,13 +157,6 @@ internal fun SettingsContent(
                 Link("Έλεγχος για ενημέρωση", version, onCheckUpdate)
                 Line()
                 Link("Αποστολή διαγνωστικών", "Όταν κάτι δεν δουλεύει. Περιέχει ονόματα και αποσπάσματα", onSendDiagnostics)
-                Line()
-                Link(
-                    "Συλλογή στοιχείων",
-                    surveyProgress?.let { "Μην κλείσεις την εφαρμογή: $it" }
-                        ?: "Για αναζήτηση, reels, φωτογραφία, GIF και @. Δεν στέλνει τίποτα στο Facebook",
-                    onSurvey,
-                )
             }
         }
     }

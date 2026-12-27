@@ -21,6 +21,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 private const val FIRST_TIMEOUT_MS = 30_000L
 // When the feed said there are none, it is nearly always right.
@@ -36,6 +37,14 @@ private const val SENT_SHOWS_MS = 7_500L
 private const val PROBE_MS = 2_500L
 private const val ACTION_PAGE_TIMEOUT_MS = 25_000L
 private const val ACTION_TIMEOUT_MS = 60_000L
+private const val PHOTO_TIMEOUT_MS = 120_000L
+private const val PHOTO_PIECE = 200_000
+private const val TYPING_PAUSE_MS = 400L
+// The names of the previous letters stay on the page until then.
+private const val NAMES_CHANGE_MS = 1_200L
+private const val NAMES_POLLS = 14
+private const val LOOK_EVERY_MS = 600L
+private const val BOX_TIMEOUT_MS = 20_000L
 
 /**
  * Loads one post's own page out of sight and holds the comments read from it. Exists from
@@ -70,6 +79,37 @@ class CommentsController(
 
     /** What is being written under this post, and to whom; kept while the screen is. */
     var draft by mutableStateOf("")
+
+    /** Where the cursor goes when [draft] was changed by something other than typing. */
+    var caret by mutableStateOf<Int?>(null)
+        private set
+
+    /** Names picked for the draft, a photo or GIF to go with it. */
+    var mentions by mutableStateOf<List<Mention>>(emptyList())
+        private set
+    var attachment by mutableStateOf<Attachment?>(null)
+
+    /** For the "@" being typed. */
+    var suggestions by mutableStateOf<List<NameSuggestion>>(emptyList())
+        private set
+    private var lookedFor: String? = null
+    private var lookJob: Job? = null
+
+    /** Facebook's GIFs for what is searched; null while they aren't being chosen from. */
+    var gifs by mutableStateOf<List<Gif>?>(null)
+        private set
+    var gifQuery by mutableStateOf("")
+        private set
+    private var gifJob: Job? = null
+
+    /** What the post's page takes in a comment: "photo", "gif". Null until it said. */
+    var offers by mutableStateOf<Set<String>?>(null)
+        private set
+
+    /** The page is in use for the above, so it must be drawn. */
+    val looking: Boolean get() = gifs != null || suggesting
+    private var suggesting by mutableStateOf(false)
+
     var replyTo by mutableStateOf<PostComment?>(null)
         private set
 
@@ -122,6 +162,16 @@ class CommentsController(
         replaceOnNextBatch = comments.isNotEmpty()
         ordered = false
         webView.loadUrl(url)
+        scope.launch {
+            withTimeoutOrNull(BOX_TIMEOUT_MS) {
+                var said = ""
+                while (!said.startsWith("box")) {
+                    delay(LOOK_EVERY_MS * 2)
+                    said = ask("offers()")
+                }
+                offers = said.split(' ').toSet()
+            }
+        }
         job = scope.launch {
             val timeout = if (post.comments == 0) NONE_EXPECTED_TIMEOUT_MS else FIRST_TIMEOUT_MS
             val arrived = withTimeoutOrNull(timeout) {
@@ -202,17 +252,113 @@ class CommentsController(
         loadingReplies = loadingReplies - commentId
     }
 
-    /** Runs one of feed_reader.js's actions, one at a time, and says how it ended. */
-    suspend fun perform(call: String): String = acting.withLock {
+    /** Called with the text before the cursor as it is written. */
+    fun lookUpName(beforeCursor: String) {
+        val query = if (editing == null && !sending) nameBeingTyped(beforeCursor) else null
+        if (query == lookedFor) return
+        lookedFor = query
+        lookJob?.cancel()
+        if (query == null) {
+            suggestions = emptyList()
+            if (suggesting) webView.callReader("endSuggesting()")
+            suggesting = false
+            return
+        }
+        lookJob = scope.launch {
+            delay(TYPING_PAUSE_MS)
+            suggesting = true
+            if (!untilOk("suggest(${JSONObject.quote(query)})")) return@launch
+            delay(NAMES_CHANGE_MS)
+            repeat(NAMES_POLLS) {
+                suggestions = parseNames(ask("suggestions()"))
+                delay(LOOK_EVERY_MS)
+            }
+        }
+    }
+
+    /** Puts a name in the place of the "@" and letters that end at [cursor]. */
+    fun pickName(picked: NameSuggestion, cursor: Int) {
+        val query = lookedFor ?: return
+        val start = draft.lastIndexOf('@', (cursor - 1).coerceAtLeast(0))
+        if (start < 0) return
+        val after = draft.substring(cursor.coerceIn(start, draft.length))
+        mentions = mentions + Mention(picked.name, query, picked.detail)
+        draft = draft.substring(0, start) + picked.name + " " + after.removePrefix(" ")
+        caret = start + picked.name.length + 1
+        lookUpName("")
+    }
+
+    fun typed(text: String) {
+        draft = text
+        caret = null
+        if (text.isEmpty()) mentions = emptyList()
+    }
+
+    /** Opens Facebook's own GIFs, or searches in them once open. */
+    fun searchGifs(query: String) {
+        val first = gifs == null
+        if (first) gifs = emptyList()
+        gifQuery = query
+        gifJob?.cancel()
+        gifJob = scope.launch {
+            if (!first) delay(TYPING_PAUSE_MS)
+            untilOk("gifs(${JSONObject.quote(query)})")
+            while (true) {
+                delay(LOOK_EVERY_MS)
+                parseGifs(ask("gifList()")).let { if (it.isNotEmpty()) gifs = it }
+            }
+        }
+    }
+
+    fun moreGifs() = webView.callReader("moreGifs()")
+
+    fun closeGifs() {
+        gifJob?.cancel()
+        if (gifs != null) webView.callReader("closeGifs()")
+        gifs = null
+        gifQuery = ""
+    }
+
+    /** The page has a box to write in only some time after it opened. */
+    private suspend fun untilOk(call: String): Boolean = withTimeoutOrNull(BOX_TIMEOUT_MS) {
+        while (ask(call) != "ok") delay(LOOK_EVERY_MS)
+    } != null
+
+    /** Before the page is needed for sending. */
+    private fun stopLooking() {
+        lookJob?.cancel()
+        gifJob?.cancel()
+        lookedFor = null
+        suggestions = emptyList()
+        suggesting = false
+        gifs = null
+    }
+
+    /** Once the comment is out. */
+    fun clearWritten() {
+        typed("")
+        attachment = null
+        answer(null)
+    }
+
+    private suspend fun handOver(photo: String) {
+        photo.chunked(PHOTO_PIECE).forEachIndexed { index, piece -> ask("photoPart('$piece', ${index == 0})") }
+    }
+
+    /** Runs one of feed_reader.js's actions, one at a time, and says how it ended. [photo]
+     *  is handed to the page first. */
+    suspend fun perform(call: String, photo: String? = null): String = acting.withLock {
+        stopLooking()
         // The page first, and not while its comment order is being switched.
         withTimeoutOrNull(ACTION_PAGE_TIMEOUT_MS) {
             while (status == FeedStatus.Loading || !ordered && comments.isNotEmpty()) delay(POLL_MS)
         }
         if (status == FeedStatus.NeedsLogin) return@withLock "failed:login"
+        if (photo != null) handOver(photo)
         val started = ask(call)
         if (started != "started") return@withLock "failed:$started"
         var state = "working"
-        withTimeoutOrNull(ACTION_TIMEOUT_MS) {
+        withTimeoutOrNull(if (photo == null) ACTION_TIMEOUT_MS else PHOTO_TIMEOUT_MS) {
             while (state == "working" || state.startsWith("tap:")) {
                 delay(POLL_MS)
                 state = ask("state()")
@@ -348,6 +494,7 @@ class CommentsController(
         draftBefore = draft
         editing = comment
         draft = comment.body.text
+        caret = null
     }
 
     /** Back to whatever was being written before. */
@@ -356,6 +503,7 @@ class CommentsController(
         editing = null
         sendError = null
         draft = draftBefore
+        caret = null
         draftBefore = ""
     }
 
@@ -370,13 +518,17 @@ class CommentsController(
      * Called once a comment was sent: counts it, and has the page loaded anew in case it
      * doesn't bring the comment by itself.
      */
-    fun expectSent(text: String, reload: () -> Unit) {
+    fun expectSent(text: String, before: Set<String>, reload: () -> Unit) {
         post = post.copy(comments = (post.comments ?: 0) + 1)
         val wanted = text.filterNot { it.isWhitespace() }
         scope.launch {
             delay(SENT_SHOWS_MS)
             val shown = comments.values.any {
-                it.mine && it.body.text.filterNot { char -> char.isWhitespace() }.endsWith(wanted)
+                it.mine && if (wanted.isEmpty()) {
+                    it.id !in before && it.body.media.isNotEmpty()
+                } else {
+                    it.body.text.filterNot { char -> char.isWhitespace() }.endsWith(wanted)
+                }
             }
             if (!shown) reload()
         }

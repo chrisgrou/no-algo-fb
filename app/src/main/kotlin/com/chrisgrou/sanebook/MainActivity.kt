@@ -44,6 +44,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.Coil
+import coil.ImageLoader
+import coil.decode.ImageDecoderDecoder
 import com.chrisgrou.sanebook.feed.CommentsController
 import com.chrisgrou.sanebook.feed.FeedController
 import com.chrisgrou.sanebook.feed.FeedMedia
@@ -62,9 +65,9 @@ import com.chrisgrou.sanebook.feed.PhotoSaver
 import com.chrisgrou.sanebook.feed.PhotoViewer
 import com.chrisgrou.sanebook.feed.PostScreen
 import com.chrisgrou.sanebook.feed.PostSource
+import com.chrisgrou.sanebook.feed.SearchController
 import com.chrisgrou.sanebook.feed.SearchScreen
 import com.chrisgrou.sanebook.feed.SourceScreen
-import com.chrisgrou.sanebook.feed.Survey
 import com.chrisgrou.sanebook.feed.VideoPlayer
 import com.chrisgrou.sanebook.feed.postAt
 import com.chrisgrou.sanebook.settings.MutedScreen
@@ -87,6 +90,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Without this a GIF shows its first picture only.
+        Coil.setImageLoader(ImageLoader.Builder(this).components { add(ImageDecoderDecoder.Factory()) }.build())
         setContent {
             val sourcesViewModel: SourcesViewModel = viewModel()
             val theme by sourcesViewModel.theme.collectAsState()
@@ -124,7 +129,9 @@ private sealed interface Screen {
     data class Web(val url: String) : Screen
     data object Settings : Screen
     data object Sources : Screen
-    data object Search : Screen
+    class Search(val controller: SearchController) : Screen {
+        override fun close() = controller.destroy()
+    }
     data object Muted : Screen
     data object Saved : Screen
 }
@@ -190,17 +197,6 @@ private fun App(sourcesViewModel: SourcesViewModel) {
         Screen.Post(CommentsController(context, post, sourcesViewModel.commentSort.value), interactions, compose)
     }
 
-    var survey by remember { mutableStateOf<Survey?>(null) }
-
-    fun startSurvey() {
-        if (survey != null) return
-        survey = Survey(context, feeds.loadedPosts()) { report ->
-            survey?.destroy()
-            survey = null
-            shareTextFile(context, "sanebook_survey", report)
-        }
-    }
-
     // Made the first time the bell is pressed.
     var notifications by remember { mutableStateOf<NotificationsController?>(null) }
     var showNotifications by remember { mutableStateOf(false) }
@@ -228,7 +224,6 @@ private fun App(sourcesViewModel: SourcesViewModel) {
             feeds.destroy()
             interactions.destroy()
             notifications?.destroy()
-            survey?.destroy()
         }
     }
     // Facebook's pages keep polling otherwise, for nobody, on the user's battery.
@@ -303,7 +298,6 @@ private fun App(sourcesViewModel: SourcesViewModel) {
       Box(Modifier.fillMaxSize()) {
         // Behind whatever is on screen: pages busy reacting or commenting.
         interactions.sessions.forEach { HiddenPage(it.webView, loading = true) }
-        survey?.let { HiddenPage(it.webView, loading = true) }
         notifications?.let { HiddenPage(it.webView, loading = showNotifications) }
             when (val current = stack.last()) {
                 Screen.Login -> LoginScreen(onDone = { startAt(Screen.Feed) })
@@ -317,7 +311,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
                     onOpenSettings = { open(current) { Screen.Settings } },
                     onOpenSources = { open(current) { Screen.Sources } },
                     onLogin = { startAt(Screen.Login) },
-                    onSearch = { open(current) { Screen.Search } },
+                    onSearch = { open(current) { Screen.Search(SearchController(context)) } },
                     onCompose = { openPost(current, it, compose = true) },
                     onNotifications = {
                         val controller = notifications ?: NotificationsController(context).also { notifications = it }
@@ -345,13 +339,22 @@ private fun App(sourcesViewModel: SourcesViewModel) {
                         }
                     },
                 )
-                Screen.Search -> SearchScreen(
+                is Screen.Search -> SearchScreen(
+                    controller = current.controller,
                     feeds = feeds,
                     sources = sources.orEmpty(),
                     onBack = { back(current) },
                     onOpenPost = { openPost(current, it) },
                     onOpenSource = { openSource(current, it) },
                     onOpenLink = { open(current) { Screen.Web(it) } },
+                    onOpenMedia = { post, media, tapped -> openMedia(current, post.url, media, tapped) },
+                    onCompose = { openPost(current, it, compose = true) },
+                    onAdd = { sourcesViewModel.add(listOf(it)) },
+                    onRemove = { sourcesViewModel.remove(it) },
+                    onLogin = { startAt(Screen.Login) },
+                    onSendDiagnostics = {
+                        current.controller.diagnose { shareTextFile(context, "sanebook_search", it) }
+                    },
                 )
                 // Keyed: the one below may be of the same kind, and must not inherit its state.
                 is Screen.Post -> key(current) {
@@ -382,8 +385,6 @@ private fun App(sourcesViewModel: SourcesViewModel) {
                     updateViewModel = updateViewModel,
                     onBack = { back(current) },
                     onOpenSources = { open(current) { Screen.Sources } },
-                    surveyProgress = survey?.progress,
-                    onSurvey = ::startSurvey,
                     onOpenMuted = { open(current) { Screen.Muted } },
                     onOpenSaved = { open(current) { Screen.Saved } },
                     onSendDiagnostics = {
@@ -404,7 +405,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         peek?.let { post ->
             key(post) {
-                Peek(onDismiss = { if (post.comments.draft.isBlank()) closePeek() }) { PostView(post, popup = true) }
+                Peek(onDismiss = { if (post.comments.draft.isBlank() && post.comments.attachment == null) closePeek() }) { PostView(post, popup = true) }
             }
         }
       }

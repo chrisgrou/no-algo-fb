@@ -1,0 +1,44 @@
+package com.chrisgrou.sanebook
+
+import com.chrisgrou.sanebook.feed.Mention
+import com.chrisgrou.sanebook.feed.mentionRanges
+import com.chrisgrou.sanebook.feed.nameBeingTyped
+import com.chrisgrou.sanebook.feed.partsOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class WritingTest {
+    private val ann = Mention("Ann Lee", "ann", "Friend")
+    private val bob = Mention("Bob", "bo", "")
+
+    @Test
+    fun aNameIsBeingTyped() {
+        assertEquals("oly", nameBeingTyped("Γεια @oly"))
+        assertEquals("ann le", nameBeingTyped("@ann le"))
+        assertNull(nameBeingTyped("@a"))
+        assertNull(nameBeingTyped("me@mail"))
+        assertNull(nameBeingTyped("@ann που λες και εσύ"))
+        assertNull(nameBeingTyped("Γεια"))
+    }
+
+    @Test
+    fun textInParts() {
+        assertEquals(
+            """[{"text":"Γεια "},{"mention":"Bob","query":"bo","detail":""},{"text":" και "},""" +
+                """{"mention":"Ann Lee","query":"ann","detail":"Friend"},{"text":"!"}]""",
+            partsOf("Γεια Bob και Ann Lee!", listOf(ann, bob)).toString(),
+        )
+        assertEquals("""[{"text":"μόνο κείμενο"}]""", partsOf("μόνο κείμενο", emptyList()).toString())
+    }
+
+    @Test
+    fun aChangedNameIsJustText() {
+        assertEquals(emptyList<Any>(), mentionRanges("Γεια Ann", listOf(ann)))
+    }
+}

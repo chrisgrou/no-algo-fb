@@ -3,6 +3,21 @@ package com.chrisgrou.sanebook.feed
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.chrisgrou.sanebook.sources.FeedLayout
+import com.chrisgrou.sanebook.sources.hasSource
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -31,7 +46,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -43,30 +57,43 @@ import androidx.compose.ui.unit.dp
 import java.text.Normalizer
 
 private const val MAX_POSTS = 30
+private const val RESULTS_AHEAD = 4
 private val MARKS = Regex("\\p{M}+")
 
 /** Ignoring case and accents: Greek is often typed without them. */
 private fun plain(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD).replace(MARKS, "").lowercase()
 
-/** Looks through the user's list and the posts already read; anything else is Facebook's
- *  own search, one row away. */
+/** While typing, looks through the user's list and the posts already read. Asked to, it shows
+ *  what Facebook's own search finds. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
+    controller: SearchController,
     feeds: Feeds,
     sources: Set<String>,
     onBack: () -> Unit,
     onOpenPost: (FeedPost) -> Unit,
     onOpenSource: (PostSource) -> Unit,
     onOpenLink: (String) -> Unit,
+    onOpenMedia: (FeedPost, List<FeedMedia>, FeedMedia) -> Unit,
+    onCompose: (FeedPost) -> Unit,
+    onAdd: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onLogin: () -> Unit,
+    onSendDiagnostics: () -> Unit,
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
+    val query = controller.typed
+    val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    BackHandler(onBack = onBack)
+    // Coming back to results, they are what is wanted.
+    LaunchedEffect(Unit) { if (controller.asked == null) focus.requestFocus() }
+    BackHandler { if (controller.asked != null) controller.forget() else onBack() }
 
-    fun searchFacebook(words: String) =
-        onOpenLink("$FACEBOOK_ORIGIN/search/top?q=${Uri.encode(words)}")
+    fun searchFacebook(words: String) {
+        controller.typed = words
+        controller.search(words)
+        keyboard?.hide()
+    }
 
     val posts = remember { feeds.loadedPosts() }
     val known = remember(posts) {
@@ -95,7 +122,10 @@ fun SearchScreen(
                 title = {
                     TextField(
                         value = query,
-                        onValueChange = { query = it },
+                        onValueChange = {
+                            controller.typed = it
+                            if (controller.asked != null) controller.forget()
+                        },
                         placeholder = { Text("Αναζήτηση") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -112,7 +142,11 @@ fun SearchScreen(
                 },
                 actions = {
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
+                        IconButton(onClick = {
+                            controller.typed = ""
+                            controller.forget()
+                            focus.requestFocus()
+                        }) {
                             Icon(Icons.Filled.Close, contentDescription = "Καθάρισμα")
                         }
                     }
@@ -120,6 +154,10 @@ fun SearchScreen(
             )
         },
     ) { padding ->
+        if (controller.asked != null) {
+            Results(controller, sources, onOpenPost, onOpenSource, onOpenLink, onOpenMedia, onCompose, onAdd, onRemove, onLogin, onSendDiagnostics, Modifier.padding(padding))
+            return@Scaffold
+        }
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
             if (wanted.isEmpty()) return@LazyColumn
             item {
@@ -161,6 +199,131 @@ fun SearchScreen(
             }
         }
     }
+}
+
+@Composable
+private fun Results(
+    controller: SearchController,
+    sources: Set<String>,
+    onOpenPost: (FeedPost) -> Unit,
+    onOpenSource: (PostSource) -> Unit,
+    onOpenLink: (String) -> Unit,
+    onOpenMedia: (FeedPost, List<FeedMedia>, FeedMedia) -> Unit,
+    onCompose: (FeedPost) -> Unit,
+    onAdd: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onLogin: () -> Unit,
+    onSendDiagnostics: () -> Unit,
+    modifier: Modifier,
+) {
+    val status = controller.status
+    val listState = controller.listState
+    var held by remember { mutableStateOf<String?>(null) }
+    val nearEnd by remember(listState) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - RESULTS_AHEAD
+        }
+    }
+    // Stops by itself: a request that brings nothing leaves the status at NoMore.
+    LaunchedEffect(nearEnd, status, controller.found.size + controller.posts.size) {
+        if (nearEnd && status == FeedStatus.Idle) controller.loadMore()
+    }
+    Box(modifier.fillMaxSize()) {
+        controller.webView?.let {
+            HiddenPage(it, loading = status == FeedStatus.Loading || status == FeedStatus.LoadingMore)
+        }
+        Surface(Modifier.fillMaxSize()) {
+            Column {
+                SearchKinds(controller.kind) { controller.search(controller.asked.orEmpty(), it) }
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                    items(controller.found, key = { "source " + it.source.url }, contentType = { "source" }) { result ->
+                        FoundRow(result, sources.hasSource(result.source.name), onOpenSource, onAdd, onRemove)
+                    }
+                    items(controller.posts, key = { it.id }, contentType = { "post" }) { post ->
+                        PostDivider(FeedLayout.Large)
+                        Box {
+                            PostItem(
+                                post = post,
+                                onLongPress = { held = post.id },
+                                onOpen = { onOpenPost(post) },
+                                onOpenShared = onOpenPost,
+                                onOpenSource = onOpenSource,
+                                onOpenLink = onOpenLink,
+                                onOpenMedia = { media, tapped -> onOpenMedia(post, media, tapped) },
+                                isListed = sources.hasSource(post.source),
+                                onAdd = { onAdd(post.source) },
+                                onRemove = { onRemove(post.source) },
+                            )
+                            if (held == post.id) {
+                                PostActions(
+                                    post = post,
+                                    onDismiss = { held = null },
+                                    onOpen = { onOpenPost(post) },
+                                    onOpenSource = onOpenSource,
+                                    onOpenLink = onOpenLink,
+                                    onCompose = { onCompose(post) },
+                                )
+                            }
+                        }
+                    }
+                    item(key = "footer", contentType = "footer") {
+                        when (status) {
+                            FeedStatus.NeedsLogin ->
+                                TextButton(onClick = onLogin, modifier = Modifier.fillMaxWidth().padding(24.dp)) { Text("Το Facebook ζητάει σύνδεση") }
+                            FeedStatus.Failed -> Column(
+                                Modifier.fillMaxWidth().padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text("Δεν βρέθηκε τίποτα.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TextButton(onClick = controller::load) { Text("Δοκίμασε ξανά") }
+                                TextButton(onClick = {
+                                    onOpenLink("$FACEBOOK_ORIGIN/search/${controller.kind.path}?q=${Uri.encode(controller.asked)}")
+                                }) { Text("Άνοιγμα στο Facebook") }
+                                TextButton(onClick = onSendDiagnostics) { Text("Αποστολή διαγνωστικών") }
+                            }
+                            FeedStatus.Loading, FeedStatus.LoadingMore ->
+                                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SearchKinds(chosen: SearchKind, onChoose: (SearchKind) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SearchKind.entries.forEach { kind ->
+            FilterChip(selected = kind == chosen, onClick = { if (kind != chosen) onChoose(kind) }, label = { Text(kind.label) })
+        }
+    }
+}
+
+@Composable
+internal fun FoundRow(
+    result: FoundSource,
+    isListed: Boolean,
+    onOpenSource: (PostSource) -> Unit,
+    onAdd: (String) -> Unit,
+    onRemove: (String) -> Unit,
+) {
+    val source = result.source
+    ListItem(
+        headlineContent = { Text(source.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        supportingContent = result.detail?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        leadingContent = {
+            Avatar(source.name, source.picture, if (source.isGroup) RoundedCornerShape(10.dp) else CircleShape)
+        },
+        trailingContent = { SourceAction(source.name, isListed, { onAdd(source.name) }, { onRemove(source.name) }) },
+        modifier = Modifier.clickable { onOpenSource(source) },
+    )
 }
 
 @Composable

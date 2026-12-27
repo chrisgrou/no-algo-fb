@@ -75,10 +75,11 @@ class Interactions(private val context: Context) {
         }
     }
 
-    /** Sends what is in [controller]'s box, as a reply if one was chosen there. */
+    /** Sends what is in [controller]'s box and with it, as a reply if one was chosen there. */
     fun send(controller: CommentsController) {
         val text = controller.draft.trim()
-        if (text.isEmpty() || controller.sending) return
+        val attachment = controller.attachment.takeIf { controller.editing == null }
+        if (text.isEmpty() && attachment == null || controller.sending) return
         controller.sending = true
         controller.sendError = null
         val edited = controller.editing
@@ -98,16 +99,38 @@ class Interactions(private val context: Context) {
             return
         }
         val key = controller.replyTo?.let { JSONObject.quote(it.id) } ?: "null"
-        run(controller, "write($key, ${JSONObject.quote(text)})", temporary = false) { result ->
+        val before = controller.ids()
+        if (attachment is Attachment.Animated) {
+            val gif = attachment.gif
+            val call = "sendGif($key, ${JSONObject.quote(attachment.query)}, ${JSONObject.quote(gif.src)}, ${JSONObject.quote(gif.label)})"
+            run(controller, call, temporary = false) { result ->
+                controller.sending = false
+                if (result == "done") {
+                    // The text wasn't part of it.
+                    controller.attachment = null
+                    controller.expectSent("", before) { refresh(controller) }
+                    if (controller.draft.isBlank()) controller.answer(null)
+                } else {
+                    controller.sendError = explain(result)
+                    if (controller in sessions) tell(result)
+                }
+            }
+            return
+        }
+        val photo = attachment as? Attachment.Photo
+        val call = "write($key, ${partsOf(text, controller.mentions)}, ${photo != null})"
+        run(controller, call, temporary = false, photo = photo) { result ->
             controller.sending = false
             if (result == "done") {
-                controller.draft = ""
-                controller.expectSent(text) { refresh(controller) }
-                controller.answer(null)
+                controller.clearWritten()
+                // A photo doesn't come by itself with what the page shows at once.
+                controller.expectSent(if (photo == null) text else "", before) { refresh(controller) }
             } else {
                 controller.sendError = explain(result)
                 // Said beside the text, unless its screen is gone.
                 if (controller in sessions) tell(result)
+                // It may still hang on the page's form, and would go out with the next one.
+                else if (photo != null) refresh(controller)
             }
         }
     }
@@ -147,11 +170,12 @@ class Interactions(private val context: Context) {
         sessions.clear()
     }
 
-    private fun run(controller: CommentsController, call: String, temporary: Boolean, then: (String) -> Unit) {
+    private fun run(controller: CommentsController, call: String, temporary: Boolean, photo: Attachment.Photo? = null, then: (String) -> Unit) {
         controller.pending++
         running++
         scope.launch {
-            val result = controller.perform(call)
+            val picture = photo?.let { photoForUpload(context, it.uri) }
+            val result = if (photo != null && picture == null) "failed:unreadable" else controller.perform(call, picture)
             history.addLast("${call.substringBefore('(')}: $result, ${controller.post.url}\n${controller.record()}")
             if (history.size > MAX_HISTORY) history.removeFirst()
             if (result != "done") {
@@ -184,6 +208,11 @@ class Interactions(private val context: Context) {
         "failed:menu", "failed:dialog" -> "Δεν βρήκα την επιλογή στη σελίδα, δεν έγινε τίποτα."
         "failed:picker" -> "Δεν άνοιξαν οι αντιδράσεις στη σελίδα."
         "failed:typing" -> "Το κείμενο δεν γράφτηκε στη σελίδα."
+        "failed:mention" -> "Το όνομα με @ δεν μπήκε στη σελίδα, οπότε δεν στάλθηκε τίποτα."
+        "failed:photo" -> "Η φωτογραφία δεν ανέβηκε, οπότε δεν στάλθηκε τίποτα."
+        "failed:nophoto" -> "Εδώ δεν γίνονται δεκτές φωτογραφίες, δεν στάλθηκε τίποτα."
+        "failed:unreadable" -> "Η φωτογραφία δεν διαβάστηκε από το κινητό."
+        "failed:gif", "failed:nogif" -> "Το GIF δεν βρέθηκε στη σελίδα, δεν στάλθηκε τίποτα."
         "failed:refused" -> "Το Facebook δεν το δέχτηκε."
         "failed:login" -> "Το Facebook ζητάει σύνδεση."
         else -> "Δεν έγινε. Η σελίδα του ποστ δεν απάντησε."

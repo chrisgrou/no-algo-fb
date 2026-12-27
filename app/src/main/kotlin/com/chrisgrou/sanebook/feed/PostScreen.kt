@@ -1,6 +1,9 @@
 package com.chrisgrou.sanebook.feed
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -21,21 +24,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.background
@@ -52,7 +45,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -123,6 +115,9 @@ fun PostScreen(
     val interactions = LocalInteractions.current
     // Goes up with every wish to write.
     var boxWanted by remember { mutableIntStateOf(if (compose) 1 else 0) }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) controller.attachment = Attachment.Photo(uri)
+    }
     fun replyTo(comment: PostComment) {
         controller.answer(comment)
         boxWanted++
@@ -160,7 +155,7 @@ fun PostScreen(
         if (status != FeedStatus.Loading) pull.endRefresh()
     }
 
-    BackHandler(onBack = onBack)
+    BackHandler { if (controller.gifs != null) controller.closeGifs() else onBack() }
 
     toDelete?.let { comment ->
         AlertDialog(
@@ -219,7 +214,7 @@ fun PostScreen(
             post.url?.let { url ->
                 ReplyBar(
                     text = controller.draft,
-                    onText = { controller.draft = it },
+                    onText = controller::typed,
                     replyingTo = controller.replyTo?.body?.author,
                     editing = controller.editing != null,
                     onCancelReply = { controller.answer(null) },
@@ -230,6 +225,30 @@ fun PostScreen(
                     reaction = interactions?.reactionTo(post.id, post.myReaction) ?: post.myReaction,
                     onReact = { interactions?.react(post, null, it, controller) },
                     focusRequest = boxWanted,
+                    extras = WritingExtras(
+                        attachment = controller.attachment,
+                        photo = controller.offers?.contains("photo") ?: true,
+                        gif = controller.offers?.contains("gif") ?: true,
+                        mentions = controller.mentions,
+                        suggestions = controller.suggestions,
+                        gifs = controller.gifs,
+                        gifQuery = controller.gifQuery,
+                        caret = controller.caret,
+                        onBeforeCaret = controller::lookUpName,
+                        onPickName = controller::pickName,
+                        onPhoto = {
+                            controller.closeGifs()
+                            pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        onSearchGifs = controller::searchGifs,
+                        onMoreGifs = controller::moreGifs,
+                        onCloseGifs = controller::closeGifs,
+                        onPickGif = {
+                            controller.attachment = Attachment.Animated(it, controller.gifQuery)
+                            controller.closeGifs()
+                        },
+                        onDropAttachment = { controller.attachment = null },
+                    ),
                 )
             }
         },
@@ -238,7 +257,7 @@ fun PostScreen(
             HiddenPage(
                 controller.webView,
                 loading = status == FeedStatus.Loading || status == FeedStatus.LoadingMore ||
-                    controller.pending > 0 ||
+                    controller.pending > 0 || controller.looking ||
                     controller.loadingReplies.isNotEmpty(),
             )
             Surface(Modifier.fillMaxSize()) {
@@ -498,103 +517,6 @@ internal fun CommentItem(
                 }
             }
             comment.body.link?.let { LinkCard(it) }
-        }
-    }
-}
-
-/** Where a comment or a reply is written, with the post's reaction beside it. */
-@Composable
-internal fun ReplyBar(
-    text: String,
-    onText: (String) -> Unit,
-    replyingTo: String?,
-    onCancelReply: () -> Unit,
-    sending: Boolean,
-    error: String?,
-    onSend: () -> Unit,
-    onOpenOnFacebook: () -> Unit,
-    reaction: Int?,
-    onReact: (Int?) -> Unit,
-    focusRequest: Int = 0,
-    editing: Boolean = false,
-) {
-    var picking by remember { mutableStateOf(false) }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp) {
-        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
-            if (picking) {
-                Box(Modifier.padding(horizontal = 6.dp)) {
-                    ReactionRow(reaction) {
-                        picking = false
-                        onReact(it)
-                    }
-                }
-            }
-            AnimatedVisibility(replyingTo != null || editing) {
-                Row(Modifier.padding(start = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (editing) "Επεξεργασία του σχολίου σου" else "Απάντηση σε ${replyingTo.orEmpty()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = onCancelReply) {
-                        Icon(Icons.Filled.Close, contentDescription = "Ακύρωση")
-                    }
-                }
-            }
-            if (error != null) {
-                Row(Modifier.padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        error,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onOpenOnFacebook) { Text("Facebook") }
-                }
-            }
-            Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .heightIn(min = 44.dp)
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    WritingField(
-                        text = text,
-                        onText = onText,
-                        hint = if (replyingTo == null) "Γράψε σχόλιο…" else "Γράψε απάντηση…",
-                        enabled = !sending,
-                        focusRequest = focusRequest,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                when {
-                    sending -> Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                    }
-                    text.isNotBlank() || replyingTo != null || editing -> IconButton(onClick = onSend, enabled = text.isNotBlank()) {
-                        Icon(Icons.Filled.Send, contentDescription = "Αποστολή")
-                    }
-                    else -> IconButton(onClick = { picking = !picking }) {
-                        val mine = reaction?.let { Reaction.entries.getOrNull(it) }
-                        if (mine != null) {
-                            ReactionIcon(mine, 26.dp)
-                        } else {
-                            Icon(Icons.Outlined.ThumbUp, contentDescription = "Αντίδραση")
-                        }
-                    }
-                }
-            }
         }
     }
 }

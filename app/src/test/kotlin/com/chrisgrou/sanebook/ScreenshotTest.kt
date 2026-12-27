@@ -22,6 +22,16 @@ import com.chrisgrou.sanebook.feed.PostBody
 import com.chrisgrou.sanebook.feed.PostComment
 import com.chrisgrou.sanebook.feed.PostDivider
 import com.chrisgrou.sanebook.feed.PostItem
+import com.chrisgrou.sanebook.feed.Attachment
+import com.chrisgrou.sanebook.feed.FoundRow
+import com.chrisgrou.sanebook.feed.FoundSource
+import com.chrisgrou.sanebook.feed.Gif
+import com.chrisgrou.sanebook.feed.Mention
+import com.chrisgrou.sanebook.feed.NameSuggestion
+import com.chrisgrou.sanebook.feed.PostSource
+import com.chrisgrou.sanebook.feed.SearchKind
+import com.chrisgrou.sanebook.feed.SearchKinds
+import com.chrisgrou.sanebook.feed.WritingExtras
 import com.chrisgrou.sanebook.feed.PostMenuContent
 import com.chrisgrou.sanebook.feed.PostActions
 import com.chrisgrou.sanebook.feed.ReplyBar
@@ -161,10 +171,43 @@ class ScreenshotTest {
     }
 
     @Test
+    fun writing() = shoot("writing", dark = true) {
+        val text = "Olympiacos FC πολύ καλή ανάλυση. Να προσθέσω ότι στο δεύτερο ημίχρονο άλλαξε εντελώς η εικόνα, " +
+            "και αυτό φάνηκε κυρίως στα ριμπάουντ.\nΑν δεν διορθωθεί, θα το ξαναδούμε.\nΤι λέει ο @oly"
+        Column {
+            Box(Modifier.weight(1f)) {
+                CommentItem(CommentRow(PostComment("a", null, null, body("Γιώργος Π.", "Πολύ καθαρό!"), now - 600, null, 0), 0, 0), {}, {}, {}, { _, _ -> })
+            }
+            ReplyBar(
+                text, {}, "Laura M.", {}, false, null, {}, {}, null, {},
+                extras = WritingExtras(
+                    photo = true, gif = true,
+                    mentions = listOf(Mention("Olympiacos FC", "oly", "Page")),
+                    suggestions = listOf(NameSuggestion("Olympiacos B.C.", "Page · 435K followers", null), NameSuggestion("Olympiacos SFP", "Page · 108K followers", null)),
+                ),
+            )
+            ReplyBar(
+                "", {}, null, {}, false, null, {}, {}, null, {},
+                extras = WritingExtras(photo = true, gif = true, attachment = Attachment.Animated(Gif("cat", ""), "cat")),
+            )
+            ReplyBar("", {}, null, {}, false, null, {}, {}, null, {})
+        }
+    }
+
+    @Test
+    fun search() = shoot("search") {
+        Column {
+            SearchKinds(SearchKind.Top) {}
+            FoundRow(FoundSource(PostSource("Olympiacos FC", null, "https://x/1", false), "Sports team · 1.5M followers"), true, {}, {}, {})
+            FoundRow(FoundSource(PostSource("Φωτοβολταϊκά DIY", null, "https://x/2", true), "Public · 28K members"), false, {}, {}, {})
+        }
+    }
+
+    @Test
     fun settings() = shoot("settings") {
         SettingsContent(
             42, ThemeChoice.System, FeedLayout.Large, CommentSort.Top, false, false, "Έκδοση 130",
-            {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {}, {}, {},
+            {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
         )
     }
 

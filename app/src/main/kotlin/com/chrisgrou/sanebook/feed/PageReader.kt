@@ -43,12 +43,12 @@ fun createPageReader(
     handleNotifications: ((List<FacebookNotification>) -> Unit)? = null,
     /** Told how many notifications are new, by the pages of posts. */
     handleUnread: (Int) -> Unit = {},
-    /** Only looks at what pages are made of; see [Survey]. */
-    survey: Boolean = false,
+    /** Given for a page of search results, along with [handlePosts]. */
+    handleFound: ((List<FoundSource>) -> Unit)? = null,
     handleLogin: () -> Unit,
 ): WebView {
     val reads = when {
-        survey -> "survey"
+        handleFound != null -> "search"
         handleNotifications != null -> "notifications"
         handleComments != null -> "comments"
         else -> "posts"
@@ -71,7 +71,7 @@ fun createPageReader(
         settings.setUserAgentString(DESKTOP_USER_AGENT)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-        addJavascriptInterface(PageReaderBridge(handlePosts, handleComments ?: {}, handleNotifications ?: {}, handleUnread, handleLogin), "FeedReader")
+        addJavascriptInterface(PageReaderBridge(handlePosts, handleComments ?: {}, handleNotifications ?: {}, handleUnread, handleFound ?: {}, handleLogin), "FeedReader")
         webViewClient = object : WebViewClient() {
             // Best effort on a WebView too old for document-start scripts.
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
@@ -128,6 +128,7 @@ private class PageReaderBridge(
     private val handleComments: (List<PostComment>) -> Unit,
     private val handleNotifications: (List<FacebookNotification>) -> Unit,
     private val handleUnread: (Int) -> Unit,
+    private val handleFound: (List<FoundSource>) -> Unit,
     private val handleLogin: () -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -148,6 +149,12 @@ private class PageReaderBridge(
     fun onNotifications(json: String) {
         val notifications = parseNotifications(json)
         mainHandler.post { handleNotifications(notifications) }
+    }
+
+    @JavascriptInterface
+    fun onFound(json: String) {
+        val found = parseFound(json)
+        mainHandler.post { handleFound(found) }
     }
 
     @JavascriptInterface
