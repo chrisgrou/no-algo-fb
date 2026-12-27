@@ -7,6 +7,7 @@ import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -156,7 +158,21 @@ fun FeedProbeScreen(onBack: () -> Unit) {
             }
             // On screen rather than hidden: a WebView with no visible area may never lay
             // out or load more posts, which would make the probe fail for its own reasons.
-            AndroidView(factory = { probe.webView }, modifier = Modifier.weight(1f).fillMaxWidth())
+            // Only while running, and clipped twice over: an idle WebView that has loaded
+            // nothing paints its white background past its own bounds, which covered this
+            // whole screen, start button included.
+            if (status != null) {
+                AndroidView(
+                    factory = { viewContext ->
+                        FrameLayout(viewContext).apply {
+                            clipChildren = true
+                            (probe.webView.parent as? ViewGroup)?.removeView(probe.webView)
+                            addView(probe.webView)
+                        }
+                    },
+                    modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
+                )
+            }
         }
     }
 }
