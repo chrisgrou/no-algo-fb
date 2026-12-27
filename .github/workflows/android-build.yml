@@ -44,10 +44,10 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
-      # Powers the in-app update check: the app polls this fixed release, replaced on
-      # every push. "latest" and "stable-*" belong to the old app: never touch them here.
+      # Powers the in-app update check: the app polls this fixed release. Replaced only by a
+      # commit that says [release]; every other push is built and tested, and offered to nobody. "latest" and "stable-*" belong to the old app: never touch them here.
       - name: Publish "next-latest" release for in-app updates
-        if: github.event_name == 'push' && github.ref == 'refs/heads/sanebook-next'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/sanebook-next' && contains(github.event.head_commit.message, '[release]')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -55,7 +55,8 @@ jobs:
           apk_name="sanebook-next-${GITHUB_RUN_NUMBER}.apk"
           cp "$apk_src" "$apk_name"
 
-          before="${{ github.event.before }}"
+          # Everything since the build people have, not just this push.
+          before=$(git rev-parse -q --verify "refs/tags/next-latest^{commit}" || true)
           if [ -n "$before" ] && [ "$before" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$before" 2>/dev/null; then
             changelog=$(git log --pretty=format:"- %s" "$before"..${{ github.sha }})
           fi

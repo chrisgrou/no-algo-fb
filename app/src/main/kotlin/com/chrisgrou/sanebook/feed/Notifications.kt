@@ -108,6 +108,8 @@ class NotificationsController(context: Context) {
 
     fun rest() = webView.onPause()
 
+    fun wake() = webView.onResume()
+
     fun diagnose(onResult: (String) -> Unit) = webView.callReader("diagnose()") {
         onResult("notifications: ${items.size}, status: $status\n$it")
     }

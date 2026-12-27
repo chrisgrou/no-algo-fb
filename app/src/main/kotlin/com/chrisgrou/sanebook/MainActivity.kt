@@ -8,6 +8,19 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.fillMaxSize
@@ -167,17 +180,17 @@ private fun App(sourcesViewModel: SourcesViewModel) {
     // Made the first time the bell is pressed.
     var notifications by remember { mutableStateOf<NotificationsController?>(null) }
     var showNotifications by remember { mutableStateOf(false) }
+    // The post a notification led to, in the middle of the screen.
+    var peek by remember { mutableStateOf<Screen.Post?>(null) }
 
     fun openNotification(from: Screen, url: String) {
         showNotifications = false
         val address = postAt(url)
-        open(from) {
-            if (address == null) {
-                Screen.Web(url)
-            } else {
-                val sort = sourcesViewModel.commentSort.value
-                Screen.Post(CommentsController(context, address.post, sort, address.commentId), interactions, false)
-            }
+        if (address == null) {
+            open(from) { Screen.Web(url) }
+        } else if (peek == null) {
+            val sort = sourcesViewModel.commentSort.value
+            peek = Screen.Post(CommentsController(context, address.post, sort, address.commentId), interactions, false)
         }
     }
 
@@ -187,6 +200,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
     DisposableEffect(feeds) {
         onDispose {
             stack.forEach { it.close() }
+            peek?.close()
             feeds.destroy()
             interactions.destroy()
             notifications?.destroy()
@@ -194,16 +208,73 @@ private fun App(sourcesViewModel: SourcesViewModel) {
     }
     // Facebook's pages keep polling otherwise, for nobody, on the user's battery.
     // Quiet between looks: the page would go on asking for new ones.
-    LaunchedEffect(showNotifications) { if (!showNotifications) notifications?.rest() }
+    LaunchedEffect(showNotifications) { if (showNotifications) notifications?.wake() else notifications?.rest() }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { interactions.whenIdle { feeds.pauseTimers() } }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         interactions.whenIdle(null)
         feeds.resumeTimers()
     }
 
+    /** A post over the screen it was opened from turns into a screen of its own. */
+    fun settle() {
+        val post = peek ?: return
+        peek = null
+        stack += post
+    }
+
+    fun closePeek() {
+        val post = peek ?: return
+        peek = null
+        post.close()
+        // Back to where it was picked from, for the next one.
+        showNotifications = true
+    }
+
+    @Composable
+    fun PostView(screen: Screen.Post, popup: Boolean = false) {
+        PostScreen(
+            controller = screen.comments,
+            isListed = sources.orEmpty().hasSource(screen.comments.post.source),
+            onAdd = { sourcesViewModel.add(listOf(screen.comments.post.source)) },
+            onRemove = { sourcesViewModel.remove(screen.comments.post.source) },
+            onBack = if (popup) ::closePeek else { { back(screen) } },
+            onLogin = {
+                settle()
+                startAt(Screen.Login)
+            },
+            onOpenSource = {
+                settle()
+                openSource(screen, it)
+            },
+            onOpenPost = {
+                settle()
+                openPost(screen, it)
+            },
+            onOpenLink = {
+                settle()
+                open(screen) { Screen.Web(it) }
+            },
+            onOpenMedia = { media, tapped ->
+                // Only a video that can't be played here leads to another screen.
+                if (tapped.isVideo && tapped.videoUrl == null) settle()
+                openMedia(screen, screen.comments.post.url, media, tapped)
+            },
+            compose = screen.compose,
+            onSendDiagnostics = {
+                screen.comments.diagnose {
+                    shareTextFile(context, "sanebook_comments", it + failureOf(interactions))
+                }
+            },
+            onExpand = if (popup) ::settle else null,
+        )
+    }
+
     CompositionLocalProvider(
         LocalInteractions provides interactions,
-        LocalOpenSource provides { openSource(stack.last(), it) },
+        LocalOpenSource provides {
+            settle()
+            openSource(stack.last(), it)
+        },
     ) {
       Box(Modifier.fillMaxSize()) {
         // Behind whatever is on screen: pages busy reacting or commenting.
@@ -259,24 +330,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
                 )
                 // Keyed: the one below may be of the same kind, and must not inherit its state.
                 is Screen.Post -> key(current) {
-                    PostScreen(
-                        controller = current.comments,
-                        isListed = sources.orEmpty().hasSource(current.comments.post.source),
-                        onAdd = { sourcesViewModel.add(listOf(current.comments.post.source)) },
-                        onRemove = { sourcesViewModel.remove(current.comments.post.source) },
-                        onBack = { back(current) },
-                        onLogin = { startAt(Screen.Login) },
-                        onOpenSource = { openSource(current, it) },
-                        onOpenPost = { openPost(current, it) },
-                        onOpenLink = { open(current) { Screen.Web(it) } },
-                        onOpenMedia = { media, tapped -> openMedia(current, current.comments.post.url, media, tapped) },
-                        compose = current.compose,
-                        onSendDiagnostics = {
-                            current.comments.diagnose {
-                                shareTextFile(context, "sanebook_comments", it + failureOf(interactions))
-                            }
-                        },
-                    )
+                    PostView(current)
                 }
                 is Screen.Source -> key(current) {
                     SourceScreen(
@@ -309,6 +363,11 @@ private fun App(sourcesViewModel: SourcesViewModel) {
                 )
                 Screen.Sources -> SourcesScreen(onBack = { back(current) }, sourcesViewModel = sourcesViewModel)
             }
+        peek?.let { post ->
+            key(post) {
+                Peek(onDismiss = { if (post.comments.draft.isBlank()) closePeek() }) { PostView(post, popup = true) }
+            }
+        }
       }
     }
     when (val shown = viewer) {
@@ -344,3 +403,36 @@ private fun App(sourcesViewModel: SourcesViewModel) {
         )
     }
 }
+
+/** Something in the middle of the screen, over what is there. */
+@Composable
+private fun Peek(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val progress by animateFloatAsState(if (shown) 1f else 0f, tween(200), label = "peek")
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = progress }
+            .background(ScrimColor)
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
+            // Taken here, so what is inside doesn't make room for the bars again.
+            .windowInsetsPadding(WindowInsets.systemBars)
+            .padding(horizontal = 10.dp, vertical = 18.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            shadowElevation = 12.dp,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = 0.94f + 0.06f * progress
+                    scaleY = scaleX
+                }
+                // A tap that nothing inside takes must not reach the way out behind.
+                .clickable(remember { MutableInteractionSource() }, indication = null) {},
+        ) { content() }
+    }
+}
+
+private val ScrimColor = androidx.compose.ui.graphics.Color(0xA6000000)

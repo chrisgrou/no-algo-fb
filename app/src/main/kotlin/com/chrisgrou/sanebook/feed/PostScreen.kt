@@ -26,6 +26,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -109,6 +110,8 @@ fun PostScreen(
     onSendDiagnostics: () -> Unit,
     /** Opened to write: the box takes the keyboard. */
     compose: Boolean = false,
+    /** Given when shown over another screen: makes it a whole one. */
+    onExpand: (() -> Unit)? = null,
 ) {
     val post = controller.post
     val rows = controller.rows
@@ -191,10 +194,24 @@ fun PostScreen(
                 title = {},
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Πίσω")
+                        if (onExpand == null) {
+                            Icon(Icons.Filled.ArrowBack, contentDescription = "Πίσω")
+                        } else {
+                            Icon(Icons.Filled.Close, contentDescription = "Κλείσιμο")
+                        }
                     }
                 },
                 actions = {
+                    if (onExpand != null) {
+                        IconButton(onClick = onExpand) {
+                            Icon(
+                                Icons.Filled.OpenInFull,
+                                contentDescription = "Σε όλη την οθόνη",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                     PostMenu(post, isListed, onOpenLink, onAdd, onRemove) { close ->
                         DropdownMenuItem(
                             text = { Text("Ανανέωση") },
