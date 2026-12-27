@@ -30,20 +30,19 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: fbfeedwrapper-debug
+          name: sanebook-next-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      # Powers the in-app update check (top-right icon in MainActivity): the app
-      # polls this fixed "latest" release's tag/assets, so every push to a branch
-      # replaces it rather than accumulating a release per commit.
-      - name: Publish "latest" release for in-app updates
-        if: github.event_name == 'push'
+      # Powers the in-app update check: the app polls this fixed release, replaced on
+      # every push. "latest" and "stable-*" belong to the old app: never touch them here.
+      - name: Publish "next-latest" release for in-app updates
+        if: github.event_name == 'push' && github.ref == 'refs/heads/sanebook-next'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           apk_src=$(ls app/build/outputs/apk/debug/*.apk | head -n1)
-          apk_name="fbfeedwrapper-${GITHUB_RUN_NUMBER}.apk"
+          apk_name="sanebook-next-${GITHUB_RUN_NUMBER}.apk"
           cp "$apk_src" "$apk_name"
 
           before="${{ github.event.before }}"
@@ -55,32 +54,10 @@ jobs:
           fi
           notes=$(printf 'Build #%s\n\n%s' "$GITHUB_RUN_NUMBER" "$changelog")
 
-          gh release delete latest --yes --cleanup-tag -R "${{ github.repository }}" || true
-          gh release create latest "$apk_name" \
+          gh release delete next-latest --yes --cleanup-tag -R "${{ github.repository }}" || true
+          gh release create next-latest "$apk_name" \
             -R "${{ github.repository }}" \
-            --title "Latest build (#${GITHUB_RUN_NUMBER})" \
+            --title "SaneBook Next (#${GITHUB_RUN_NUMBER})" \
             --notes "$notes" \
             --prerelease \
-            --target "${{ github.sha }}"
-
-      # Permanent fallback copy, installed next to the regular app. Built only when the
-      # tag named in .github/stable-release doesn't exist yet: to mark a newer build as
-      # stable, change that name. Existing stable releases are never replaced.
-      - name: Publish stable release if new
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(tr -d '[:space:]' < .github/stable-release)
-          if gh release view "$tag" -R "${{ github.repository }}" >/dev/null 2>&1; then
-            echo "$tag already published"
-            exit 0
-          fi
-          ./gradlew assembleDebug -Pstable --stacktrace
-          cp "$(ls app/build/outputs/apk/debug/*.apk | head -n1)" "sanebook-${tag}.apk"
-          gh release create "$tag" "sanebook-${tag}.apk" \
-            -R "${{ github.repository }}" \
-            --title "SaneBook Stable (${tag})" \
-            --notes "Fallback copy of build #${GITHUB_RUN_NUMBER}. Installs next to the regular app." \
-            --latest=false \
             --target "${{ github.sha }}"

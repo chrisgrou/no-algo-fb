@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "FB Feed Wrapper"
+rootProject.name = "SaneBook Next"
 include(":app")

@@ -3,26 +3,22 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// ./gradlew assembleDebug -Pstable builds the fallback copy: its own application id, so
-// it installs next to the regular app (separate login and settings) and no regular
-// update can replace or break it.
-val stable = project.hasProperty("stable")
-
 android {
-    namespace = "com.chrisgrou.fbfeedwrapper"
+    namespace = "com.chrisgrou.sanebook"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.chrisgrou.fbfeedwrapper"
-        minSdk = 26
+        applicationId = "com.chrisgrou.sanebook"
+        minSdk = 29
         targetSdk = 34
         // CI sets GITHUB_RUN_NUMBER, giving every build a unique, increasing code the
         // in-app update checker can compare against; local builds fall back to 1.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = "0.1.0"
         buildConfigField("String", "GITHUB_REPO", "\"chrisgrou/no-algo-fb\"")
-        buildConfigField("boolean", "STABLE", stable.toString())
-        manifestPlaceholders["appLabel"] = if (stable) "SaneBook Stable" else "@string/app_name"
+        // Fixed release tag this app updates from; CI replaces it on every push. The old
+        // app has its own ("latest"), so neither can ever offer the other one's build.
+        buildConfigField("String", "UPDATE_TAG", "\"next-latest\"")
     }
 
     signingConfigs {
@@ -45,7 +41,6 @@ android {
             isMinifyEnabled = false
         }
         debug {
-            if (stable) applicationIdSuffix = ".stable"
             signingConfig = signingConfigs.getByName("debug")
         }
     }

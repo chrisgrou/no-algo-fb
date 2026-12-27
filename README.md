@@ -1,21 +1,25 @@
-# FB Feed Wrapper
+# SaneBook Next
 
-Android app (Kotlin, Jetpack Compose) that wraps m.facebook.com in a WebView with a
-persistent login session. This is a **personal-use, sideload-only** project — it is
-not intended for the Play Store. See [PROJECT_CONTENT.md](PROJECT_CONTENT.md) for the
-full feature roadmap (feed filtering, scroll-position persistence, media downloads,
-group auto-sync).
+Android app (Kotlin, Jetpack Compose) that shows a personal Facebook feed in its own UI:
+newest first, only from the groups, pages and people on the user's allow-list.
+**Personal-use, sideload-only**; not meant for the Play Store.
+
+The previous app, a wrapper around m.facebook.com, lives on `claude/read-file-1ifwyn`.
+The two install side by side and update from separate releases.
+
+## How it works
+
+- `feed/FeedController.kt` loads one of Facebook's desktop feed pages in a WebView that is
+  covered by our own list. `assets/feed_reader.js` reads the posts out of the JSON that
+  page downloads for itself.
+- `feed/FeedScreen.kt` draws them. Three views: the allow-list (default), everything
+  followed, and Facebook's own home feed.
+- `web/PostWebScreen.kt` opens a post on Facebook's page for comments, reactions and video.
+
+When Facebook changes its data and posts stop loading, "Αποστολή διαγνωστικών" in the
+settings shares the shape of what arrived, which is what `feed_reader.js` has to match.
 
 ## Build
 
-```
-./gradlew assembleDebug
-```
-
-The debug APK is written to `app/build/outputs/apk/debug/`.
-
-## Status
-
-This is the initial scaffold: a single Activity loading `m.facebook.com` in a WebView
-with persistent cookies. Feed filtering, scroll-position persistence, and media
-download handling are not implemented yet.
+`./gradlew assembleDebug`. Every push to `sanebook-next` replaces the `next-latest`
+release, which the app's update check looks at.
