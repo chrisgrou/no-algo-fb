@@ -1,9 +1,16 @@
 package com.chrisgrou.sanebook.feed
 
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.text.format.DateUtils
 import android.util.Patterns
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,11 +25,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -35,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,10 +50,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -54,55 +66,138 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.chrisgrou.sanebook.sources.FeedLayout
 import com.chrisgrou.sanebook.web.isFacebook
 import com.chrisgrou.sanebook.web.openExternally
 
 private const val COLLAPSED_LINES = 8
 private const val URL_TAG = "url"
 
-/** One post. Tapping anything that isn't a picture, a link or "more" opens it, unless
- *  [onOpen] is null: then it is the one already open, and has no source button either. */
+/**
+ * One post. Tapping anything that isn't a picture or a link opens it and holding it shows the
+ * preview, unless [onOpen] is null: then it is the one already open.
+ *
+ * [isListed] is whether it comes from the user's list; null where that doesn't matter (the
+ * post's own screen, the page of one source), so there are no buttons to change the list.
+ */
 @Composable
 fun PostItem(
     post: FeedPost,
-    showReactions: Boolean,
     onOpen: (() -> Unit)?,
     onOpenLink: (String) -> Unit,
     onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
     onOpenSource: (PostSource) -> Unit,
+    onLongPress: (() -> Unit)? = null,
+    layout: FeedLayout = FeedLayout.Large,
     fullText: Boolean = false,
     byAuthor: Boolean = false,
-    sourceAction: @Composable () -> Unit = {},
+    isListed: Boolean? = null,
+    onAdd: () -> Unit = {},
+    onRemove: () -> Unit = {},
 ) {
+    val press = Modifier.pressable(onTap = onOpen, onHold = onLongPress)
+    if (layout == FeedLayout.Compact) {
+        CompactPost(post, press, byAuthor, isListed, onAdd, onOpenLink, onOpenMedia, onOpenSource, onLongPress)
+        return
+    }
     Column(
-        Modifier.fillMaxWidth().clickable(enabled = onOpen != null) { onOpen?.invoke() }.padding(vertical = 14.dp),
+        Modifier.fillMaxWidth().then(press).padding(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        PostHeader(post, byAuthor, onOpenSource, sourceAction)
-        BodyContent(post.body, fullText, onOpen, onOpenLink, onOpenMedia)
-        post.shared?.let { shared ->
-            Column(
+        PostHeader(post, byAuthor, onOpenSource) {
+            if (isListed == false) AddButton(post.source, onAdd)
+            // The open post has its menu in the bar above.
+            if (onOpen != null) PostMenu(post, isListed, onOpenLink, onAdd, onRemove)
+        }
+        BodyContent(post.body, fullText, onOpen, onLongPress, onOpenLink, onOpenMedia)
+        post.shared?.let { SharedPost(it, fullText, onOpen, onLongPress, onOpenLink, onOpenMedia, onOpenSource) }
+        PostFooter(post)
+    }
+}
+
+/** A tap and a hold, with the hold felt. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Modifier.pressable(onTap: (() -> Unit)?, onHold: (() -> Unit)?): Modifier {
+    if (onTap == null && onHold == null) return this
+    val haptics = LocalHapticFeedback.current
+    return combinedClickable(
+        onClick = { onTap?.invoke() },
+        onLongClick = onHold?.let { hold ->
+            {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                hold()
+            }
+        },
+    )
+}
+
+@Composable
+fun SharedPost(
+    shared: PostBody,
+    fullText: Boolean,
+    onOpen: (() -> Unit)?,
+    onLongPress: (() -> Unit)?,
+    onOpenLink: (String) -> Unit,
+    onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
+    onOpenSource: (PostSource) -> Unit,
+) {
+    Column(
+        Modifier
+            .padding(horizontal = 16.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        shared.author?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier
+                    .clickable(enabled = shared.authorUrl != null) { shared.authorSource()?.let(onOpenSource) }
+                    .padding(horizontal = 16.dp),
+            )
+        }
+        BodyContent(shared, fullText, onOpen, onLongPress, onOpenLink, onOpenMedia)
+    }
+}
+
+/** A group's picture with a small one of who wrote on its corner; otherwise the person or
+ *  page alone, round. */
+@Composable
+fun PostAvatar(post: FeedPost, byAuthor: Boolean, onOpenSource: (PostSource) -> Unit, size: Dp = 42.dp) {
+    val asGroup = post.group != null && !byAuthor
+    val author = post.body.authorSource()
+    val main = if (asGroup) post.groupSource() else author
+    Box {
+        Avatar(
+            name = if (asGroup) post.source else post.body.author.orEmpty(),
+            picture = if (asGroup) post.groupPicture else post.body.authorPicture,
+            shape = if (asGroup) RoundedCornerShape(10.dp) else CircleShape,
+            modifier = Modifier.clickable(enabled = main != null) { main?.let(onOpenSource) },
+            size = size,
+        )
+        if (asGroup && post.body.author != null) {
+            Box(
                 Modifier
-                    .padding(horizontal = 16.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                    .padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .align(Alignment.BottomEnd)
+                    .offset(6.dp, 6.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(2.dp),
             ) {
-                shared.author?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier
-                            .clickable(enabled = shared.authorUrl != null) { shared.authorSource()?.let(onOpenSource) }
-                            .padding(horizontal = 16.dp),
-                    )
-                }
-                BodyContent(shared, fullText, onOpen, onOpenLink, onOpenMedia)
+                Avatar(
+                    name = post.body.author,
+                    picture = post.body.authorPicture,
+                    shape = CircleShape,
+                    modifier = Modifier.clickable(enabled = author != null) { author?.let(onOpenSource) },
+                    size = 20.dp,
+                    textStyle = MaterialTheme.typography.labelSmall,
+                )
             }
         }
-        PostFooter(post, showReactions)
     }
 }
 
@@ -111,32 +206,24 @@ private fun PostHeader(
     post: FeedPost,
     byAuthor: Boolean,
     onOpenSource: (PostSource) -> Unit,
-    sourceAction: @Composable () -> Unit,
+    actions: @Composable () -> Unit,
 ) {
     val asGroup = post.group != null && !byAuthor
     val author = post.body.authorSource()
     val main = if (asGroup) post.groupSource() else author
-    val openMain = Modifier.clickable(enabled = main != null) { main?.let(onOpenSource) }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Square for a group, round for a person or page.
-        Avatar(
-            name = if (asGroup) post.source else post.body.author.orEmpty(),
-            picture = if (asGroup) post.groupPicture else post.body.authorPicture,
-            shape = if (asGroup) RoundedCornerShape(10.dp) else CircleShape,
-            modifier = openMain,
-        )
-        Column(Modifier.weight(1f)) {
+        PostAvatar(post, byAuthor, onOpenSource)
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(
                 if (asGroup) post.source else post.body.author.orEmpty(),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = openMain,
+                modifier = Modifier.clickable(enabled = main != null) { main?.let(onOpenSource) },
             )
             Text(
                 listOfNotNull(post.body.author.takeIf { asGroup }, relativeTime(post.timeSeconds)).joinToString(" · "),
@@ -147,8 +234,168 @@ private fun PostHeader(
                 modifier = Modifier.clickable(enabled = asGroup && author != null) { author?.let(onOpenSource) },
             )
         }
-        sourceAction()
+        actions()
     }
+}
+
+/** The dense layout: a few lines of text beside a small picture. */
+@Composable
+private fun CompactPost(
+    post: FeedPost,
+    press: Modifier,
+    byAuthor: Boolean,
+    isListed: Boolean?,
+    onAdd: () -> Unit,
+    onOpenLink: (String) -> Unit,
+    onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
+    onOpenSource: (PostSource) -> Unit,
+    onLongPress: (() -> Unit)?,
+) {
+    val asGroup = post.group != null && !byAuthor
+    Row(Modifier.fillMaxWidth().then(press).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            PostAvatar(post, byAuthor, onOpenSource, size = 40.dp)
+            if (isListed == false) AddButton(post.source, onAdd)
+        }
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (asGroup) post.source else post.body.author.orEmpty(),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+                )
+                relativeTime(post.timeSeconds)?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.alignByBaseline(),
+                    )
+                }
+            }
+            val text = post.body.text.ifBlank {
+                post.shared?.let { listOfNotNull(it.author, it.text.ifBlank { null }).joinToString(": ") }.orEmpty()
+            }.ifBlank { post.body.link?.title.orEmpty() }
+            if (text.isNotBlank()) {
+                Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            Row(
+                Modifier.padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (asGroup) {
+                    post.body.author?.let {
+                        Footnote(it, Modifier.weight(1f, fill = false))
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(
+                        Icons.Outlined.ChatBubbleOutline,
+                        contentDescription = "Σχόλια",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Footnote((post.comments ?: 0).toString())
+                }
+                MyReaction(post.myReaction, 18.dp)
+            }
+        }
+        val media = post.body.media.ifEmpty { post.shared?.media.orEmpty() }
+        val link = post.body.link ?: post.shared?.link
+        val thumbnail = Modifier.padding(start = 10.dp).size(84.dp).clip(RoundedCornerShape(10.dp))
+        if (media.isNotEmpty()) {
+            MediaTile(media.first(), thumbnail, hiddenCount = media.size - 1, onHold = onLongPress, iconSize = 18.dp) {
+                onOpenMedia(media, media.first())
+            }
+        } else if (link?.image != null) {
+            AsyncImage(
+                model = link.image,
+                contentDescription = link.title,
+                contentScale = ContentScale.Crop,
+                modifier = thumbnail.pressable(onTap = { onOpenLink(link.url) }, onHold = onLongPress),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Footnote(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/** A bare plus: letting a source in is one tap, and can be undone. */
+@Composable
+private fun AddButton(source: String, onAdd: () -> Unit) {
+    IconButton(onClick = onAdd) {
+        Icon(
+            Icons.Filled.Add,
+            contentDescription = "Προσθήκη στις πηγές μου: $source",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(28.dp),
+        )
+    }
+}
+
+/** What is done with a post now and then. */
+@Composable
+fun PostMenu(
+    post: FeedPost,
+    isListed: Boolean?,
+    onOpenLink: (String) -> Unit,
+    onAdd: () -> Unit,
+    onRemove: () -> Unit,
+    extra: @Composable (close: () -> Unit) -> Unit = {},
+) {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(
+                Icons.Filled.MoreVert,
+                contentDescription = "Περισσότερα",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            fun choose(action: () -> Unit) {
+                open = false
+                action()
+            }
+            post.url?.let { url ->
+                DropdownMenuItem(text = { Text("Κοινοποίηση") }, onClick = { choose { shareLink(context, url) } })
+                DropdownMenuItem(text = { Text("Άνοιγμα στο Facebook") }, onClick = { choose { onOpenLink(url) } })
+            }
+            when (isListed) {
+                true -> DropdownMenuItem(
+                    text = { Text("Αφαίρεση από τις πηγές μου") },
+                    onClick = { choose(onRemove) },
+                )
+                false -> DropdownMenuItem(
+                    text = { Text("Προσθήκη στις πηγές μου") },
+                    onClick = { choose(onAdd) },
+                )
+                null -> Unit
+            }
+            extra { open = false }
+        }
+    }
+}
+
+private fun shareLink(context: Context, url: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+    context.startActivity(Intent.createChooser(send, null))
 }
 
 /** A visible button to let a source in, a quieter menu to take one out. */
@@ -197,7 +444,14 @@ fun relativeTime(seconds: Long): String? = remember(seconds) {
 }
 
 @Composable
-fun Avatar(name: String, picture: String?, shape: Shape, modifier: Modifier = Modifier, size: Dp = 42.dp) {
+fun Avatar(
+    name: String,
+    picture: String?,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    size: Dp = 42.dp,
+    textStyle: TextStyle = MaterialTheme.typography.titleMedium,
+) {
     Box(
         Modifier.size(size).clip(shape).then(modifier).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
@@ -205,7 +459,7 @@ fun Avatar(name: String, picture: String?, shape: Shape, modifier: Modifier = Mo
         // Stays visible underneath when there is no picture or it doesn't load.
         Text(
             name.firstOrNull { it.isLetterOrDigit() }?.uppercase().orEmpty(),
-            style = MaterialTheme.typography.titleMedium,
+            style = textStyle,
             color = MaterialTheme.colorScheme.onSecondaryContainer,
         )
         if (picture != null) {
@@ -220,10 +474,11 @@ fun Avatar(name: String, picture: String?, shape: Shape, modifier: Modifier = Mo
 }
 
 @Composable
-private fun BodyContent(
+fun BodyContent(
     body: PostBody,
     fullText: Boolean,
     onOpen: (() -> Unit)?,
+    onLongPress: (() -> Unit)?,
     onOpenLink: (String) -> Unit,
     onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
 ) {
@@ -234,10 +489,11 @@ private fun BodyContent(
             collapsedLines = if (fullText) Int.MAX_VALUE else COLLAPSED_LINES,
             onOpen = onOpen,
             onOpenLink = onOpenLink,
+            onLongPress = onLongPress,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
     }
-    if (body.media.isNotEmpty()) MediaBlock(body.media) { onOpenMedia(body.media, it) }
+    if (body.media.isNotEmpty()) MediaBlock(body.media, onLongPress) { onOpenMedia(body.media, it) }
     body.link?.let { LinkCard(it, Modifier.padding(horizontal = 16.dp)) }
 }
 
@@ -249,27 +505,49 @@ fun PostText(
     onOpen: (() -> Unit)?,
     onOpenLink: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val linkColor = MaterialTheme.colorScheme.primary
     val annotated = remember(text, linkColor) { withLinks(text, linkColor) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var truncated by remember { mutableStateOf(false) }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    // The gestures outlive a recomposition; they must call what is current.
+    val open by rememberUpdatedState(onOpen)
+    val openLink by rememberUpdatedState(onOpenLink)
+    val hold by rememberUpdatedState(onLongPress)
 
     Column(modifier) {
-        ClickableText(
+        // Not ClickableText: that keeps a hold for itself, and the preview needs it.
+        Text(
             text = annotated,
             style = style.copy(color = MaterialTheme.colorScheme.onSurface),
             maxLines = if (expanded) Int.MAX_VALUE else collapsedLines,
             overflow = TextOverflow.Ellipsis,
-            onTextLayout = { if (!expanded) truncated = it.hasVisualOverflow },
-            onClick = { offset ->
-                val url = annotated.getStringAnnotations(URL_TAG, offset, offset).firstOrNull()?.item
-                when {
-                    url == null -> onOpen?.invoke()
-                    isFacebook(Uri.parse(url)) -> onOpenLink(url)
-                    else -> openExternally(context, Uri.parse(url))
-                }
+            onTextLayout = {
+                layout = it
+                if (!expanded) truncated = it.hasVisualOverflow
+            },
+            modifier = Modifier.pointerInput(annotated) {
+                detectTapGestures(
+                    onLongPress = {
+                        hold?.let {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            it()
+                        }
+                    },
+                    onTap = { position ->
+                        val offset = layout?.getOffsetForPosition(position) ?: return@detectTapGestures
+                        val url = annotated.getStringAnnotations(URL_TAG, offset, offset).firstOrNull()?.item
+                        when {
+                            url == null -> open?.invoke()
+                            isFacebook(Uri.parse(url)) -> openLink(url)
+                            else -> openExternally(context, Uri.parse(url))
+                        }
+                    },
+                )
             },
         )
         if (truncated || expanded) {
@@ -282,13 +560,14 @@ fun PostText(
 
 /** One photo as it is (within reason); several as a big one over a row of small ones. */
 @Composable
-fun MediaBlock(media: List<FeedMedia>, onTap: (FeedMedia) -> Unit) {
+fun MediaBlock(media: List<FeedMedia>, onHold: (() -> Unit)? = null, onTap: (FeedMedia) -> Unit) {
     val first = media.first()
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         val ratio = if (first.width > 0 && first.height > 0) first.width.toFloat() / first.height else 1.4f
         MediaTile(
             first,
             Modifier.fillMaxWidth().aspectRatio(ratio.coerceIn(0.8f, 2f)),
+            onHold = onHold,
             onTap = { onTap(first) },
         )
         val rest = media.drop(1)
@@ -300,6 +579,7 @@ fun MediaBlock(media: List<FeedMedia>, onTap: (FeedMedia) -> Unit) {
                         item,
                         Modifier.weight(1f).aspectRatio(if (shown.size == 1) 1.6f else 1f),
                         hiddenCount = if (index == shown.lastIndex) rest.size - shown.size else 0,
+                        onHold = onHold,
                         onTap = { onTap(item) },
                     )
                 }
@@ -313,10 +593,12 @@ private fun MediaTile(
     media: FeedMedia,
     modifier: Modifier,
     hiddenCount: Int = 0,
+    onHold: (() -> Unit)? = null,
+    iconSize: Dp = 32.dp,
     onTap: () -> Unit,
 ) {
     Box(
-        modifier.background(MaterialTheme.colorScheme.outlineVariant).clickable(onClick = onTap),
+        modifier.background(MaterialTheme.colorScheme.outlineVariant).pressable(onTap, onHold),
         contentAlignment = Alignment.Center,
     ) {
         AsyncImage(
@@ -337,8 +619,8 @@ private fun MediaTile(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.55f))
-                    .padding(12.dp)
-                    .size(32.dp),
+                    .padding(iconSize / 3)
+                    .size(iconSize),
             )
         }
     }
@@ -381,25 +663,23 @@ fun LinkCard(link: FeedLink, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun PostFooter(post: FeedPost, showReactions: Boolean) {
-    val parts = buildList {
-        val reactions = post.reactions ?: 0
-        if (showReactions && reactions > 0) add(if (reactions == 1) "1 αντίδραση" else "$reactions αντιδράσεις")
-        val comments = post.comments ?: 0
-        add(
-            when (comments) {
+private fun PostFooter(post: FeedPost) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(
+            when (val comments = post.comments ?: 0) {
                 0 -> "Κανένα σχόλιο"
                 1 -> "1 σχόλιο"
                 else -> "$comments σχόλια"
             },
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        MyReaction(post.myReaction, 22.dp)
     }
-    Text(
-        parts.joinToString(" · "),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp),
-    )
 }
 
 private fun withLinks(text: String, color: Color): AnnotatedString = buildAnnotatedString {

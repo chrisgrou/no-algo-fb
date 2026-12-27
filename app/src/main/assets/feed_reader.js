@@ -203,6 +203,44 @@
     };
   }
 
+  // Facebook's ids for its reactions, in the order the app keeps them in (Reaction in Kotlin).
+  var REACTIONS = ['1635855486666999', '1678524932434102', '613557422527858', '115940658764963',
+    '478547315650144', '908563459236466', '444813342392137'];
+
+  function reactionIndex(info) {
+    var index = info ? REACTIONS.indexOf(String(info.id)) : -1;
+    if (index < 0) return null;
+    stats.mine = (stats.mine || 0) + 1;
+    return index;
+  }
+
+  // The user's own reaction on a post. Only the first place that says anything about it counts: further
+  // down are the comments' own, which would be taken for the post's when it has none.
+  function myReaction(root) {
+    var found = null;
+    var seen = false;
+    each(root, function (key, value) {
+      if (seen) return true;
+      if (!isObject(value) || !('viewer_feedback_reaction_info' in value)) return false;
+      seen = true;
+      found = reactionIndex(value.viewer_feedback_reaction_info);
+      return true;
+    });
+    return found;
+  }
+
+  // In a group post the author's picture is often only in the header, beside the group's.
+  function headerPicture(layout, name) {
+    var picture = null;
+    each(layout, function (key, value) {
+      if (picture) return true;
+      var actor = isObject(value) && Array.isArray(value.actors) ? value.actors[0] : null;
+      if (actor && actor.name === name) picture = at(actor, 'profile_picture', 'uri');
+      return !!picture;
+    });
+    return picture;
+  }
+
   function extract(story) {
     var sections = story.comet_sections || {};
     var content = at(sections, 'content', 'story') || story;
@@ -227,9 +265,8 @@
         return key === 'creation_time' && typeof value === 'number' ? value : null;
       });
     post.url = content.wwwURL || story.permalink_url || at(sections, 'timestamp', 'story', 'url') || null;
-    post.reactions = find(sections.feedback, function (key, value) {
-      return key === 'reaction_count' && isObject(value) && typeof value.count === 'number' ? value.count : null;
-    });
+    post.myReaction = myReaction(sections.feedback);
+    if (!post.authorPicture) post.authorPicture = headerPicture(sections.context_layout, post.author);
     post.comments = find(sections.feedback, function (key, value) {
       return key === 'comments' && isObject(value) && typeof value.total_count === 'number' ? value.total_count : null;
     });
@@ -364,8 +401,7 @@
       time: node.created_time || find(node.comment_action_links, function (name, value) {
         return name === 'created_time' && typeof value === 'number' ? value : null;
       }),
-      reactions: countOf(feedback.reactors) || countOf(feedback.unified_reactors) ||
-        countOf(feedback.reaction_count),
+      myReaction: reactionIndex(feedback.viewer_feedback_reaction_info),
       replies: countOf(feedback.replies_fields) || countOf(feedback.replies_connection) ||
         (typeof feedback.total_reply_count === 'number' ? feedback.total_reply_count : null),
     };

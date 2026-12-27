@@ -1,6 +1,9 @@
 package com.chrisgrou.sanebook.feed
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,12 +18,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,7 +58,9 @@ private const val AUTO_REPLIES = 3
 @Composable
 fun PostScreen(
     controller: CommentsController,
-    showReactions: Boolean,
+    isListed: Boolean,
+    onAdd: () -> Unit,
+    onRemove: () -> Unit,
     onBack: () -> Unit,
     onLogin: () -> Unit,
     onOpenSource: (PostSource) -> Unit,
@@ -69,7 +72,7 @@ fun PostScreen(
     val rows = controller.rows
     val status = controller.status
     val listState = controller.listState
-    var menuOpen by remember { mutableStateOf(false) }
+    var held by remember { mutableStateOf<PostComment?>(null) }
 
     BackHandler(onBack = onBack)
 
@@ -87,33 +90,28 @@ fun PostScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(post.source, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {},
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "Πίσω")
                     }
                 },
                 actions = {
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "Περισσότερα")
-                        }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Φόρτωση των σχολίων ξανά") },
-                                onClick = {
-                                    menuOpen = false
-                                    controller.load()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Αποστολή διαγνωστικών") },
-                                onClick = {
-                                    menuOpen = false
-                                    onSendDiagnostics()
-                                },
-                            )
-                        }
+                    PostMenu(post, isListed, onOpenLink, onAdd, onRemove) { close ->
+                        DropdownMenuItem(
+                            text = { Text("Φόρτωση των σχολίων ξανά") },
+                            onClick = {
+                                close()
+                                controller.load()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Αποστολή διαγνωστικών") },
+                            onClick = {
+                                close()
+                                onSendDiagnostics()
+                            },
+                        )
                     }
                 },
             )
@@ -140,7 +138,6 @@ fun PostScreen(
                     item(key = "post", contentType = "post") {
                         PostItem(
                             post = post,
-                            showReactions = showReactions,
                             fullText = true,
                             onOpen = null,
                             onOpenSource = onOpenSource,
@@ -149,9 +146,9 @@ fun PostScreen(
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    item(key = "sort", contentType = "sort") { SortRow(controller.sort, controller::changeSort) }
+                    item(key = "sort", contentType = "sort") { SortRow(post.comments, controller.sort, controller::changeSort) }
                     items(rows, key = { it.comment.id }, contentType = { "comment" }) { row ->
-                        CommentItem(row, showReactions, onOpenSource, onOpenLink, onOpenMedia)
+                        CommentItem(row, { held = row.comment }, onOpenSource, onOpenLink, onOpenMedia)
                         if (row.hiddenReplies in 1..AUTO_REPLIES) {
                             LaunchedEffect(row.comment.id) { controller.autoLoadReplies(row.comment.id) }
                         }
@@ -171,19 +168,51 @@ fun PostScreen(
             }
         }
     }
+
+    held?.let { comment ->
+        CommentPreview(comment, { held = null }, onOpenSource, onOpenLink, onOpenMedia)
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SortRow(sort: CommentSort, onChange: (CommentSort) -> Unit) {
+private fun SortRow(count: Int?, sort: CommentSort, onChange: (CommentSort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Σχόλια", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        CommentSort.entries.forEach { option ->
-            FilterChip(selected = option == sort, onClick = { onChange(option) }, label = { Text(option.label) })
+        Text(
+            when (count) {
+                null -> "Σχόλια"
+                1 -> "1 σχόλιο"
+                else -> "$count σχόλια"
+            },
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        Box {
+            TextButton(onClick = { open = true }) {
+                Text(sort.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(
+                    Icons.Filled.KeyboardArrowDown,
+                    contentDescription = "Σειρά σχολίων",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                CommentSort.entries.forEach { option ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(option.label, fontWeight = if (option == sort) FontWeight.SemiBold else FontWeight.Normal)
+                        },
+                        onClick = {
+                            open = false
+                            onChange(option)
+                        },
+                    )
+                }
+            }
         }
     }
 }
@@ -191,7 +220,7 @@ private fun SortRow(sort: CommentSort, onChange: (CommentSort) -> Unit) {
 @Composable
 private fun CommentItem(
     row: CommentRow,
-    showReactions: Boolean,
+    onHold: () -> Unit,
     onOpenSource: (PostSource) -> Unit,
     onOpenLink: (String) -> Unit,
     onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
@@ -199,26 +228,50 @@ private fun CommentItem(
     val comment = row.comment
     val author = comment.body.authorSource()
     val openAuthor = Modifier.clickable(enabled = author != null) { author?.let(onOpenSource) }
+    val depth = row.depth.coerceAtMost(MAX_INDENT)
+    val line = MaterialTheme.colorScheme.outlineVariant
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp + 28.dp * row.depth.coerceAtMost(MAX_INDENT), end = 16.dp, top = 8.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .pressable(onTap = null, onHold = onHold)
+            // The line beside a reply, saying whose thread it belongs to.
+            .drawBehind {
+                if (depth > 0) {
+                    val x = (34.dp + 28.dp * (depth - 1)).toPx()
+                    drawLine(line, Offset(x, 4.dp.toPx()), Offset(x, size.height - 4.dp.toPx()), 2.dp.toPx())
+                }
+            }
+            .padding(start = 18.dp + 28.dp * depth, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
         Avatar(
             name = comment.body.author.orEmpty(),
             picture = comment.body.authorPicture,
             shape = CircleShape,
             modifier = openAuthor,
-            size = if (row.depth == 0) 36.dp else 28.dp,
+            size = if (row.depth == 0) 34.dp else 28.dp,
+            textStyle = MaterialTheme.typography.labelLarge,
         )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                comment.body.author.orEmpty(),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                modifier = openAuthor,
-            )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    comment.body.author.orEmpty(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).then(openAuthor),
+                )
+                relativeTime(comment.timeSeconds)?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                MyReaction(comment.myReaction, 18.dp)
+            }
             if (comment.body.text.isNotBlank()) {
                 PostText(
                     comment.body.text,
@@ -226,23 +279,15 @@ private fun CommentItem(
                     collapsedLines = COMMENT_LINES,
                     onOpen = null,
                     onOpenLink = onOpenLink,
+                    onLongPress = onHold,
                 )
             }
             if (comment.body.media.isNotEmpty()) {
                 Box(Modifier.fillMaxWidth(0.7f)) {
-                    MediaBlock(comment.body.media) { onOpenMedia(comment.body.media, it) }
+                    MediaBlock(comment.body.media, onHold) { onOpenMedia(comment.body.media, it) }
                 }
             }
             comment.body.link?.let { LinkCard(it) }
-            val reactions = comment.reactions ?: 0
-            Text(
-                listOfNotNull(
-                    relativeTime(comment.timeSeconds),
-                    "♥ $reactions".takeIf { showReactions && reactions > 0 },
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

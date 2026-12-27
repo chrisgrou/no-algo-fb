@@ -26,6 +26,9 @@ class Feeds(private val context: Context) {
     fun controllerFor(view: FeedView): FeedController =
         controllers.getOrPut(view.page) { FeedController(context, view.page) }
 
+    /** Every post read so far, whichever view it was read for. */
+    fun loadedPosts(): List<FeedPost> = controllers.values.flatMap { it.posts }.distinctBy { it.id }
+
     fun pauseTimers() {
         controllers.values.firstOrNull()?.webView?.pauseTimers()
     }

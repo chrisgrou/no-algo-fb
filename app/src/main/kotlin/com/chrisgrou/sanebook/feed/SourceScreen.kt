@@ -63,7 +63,8 @@ fun SourceScreen(
     onSendDiagnostics: () -> Unit,
 ) {
     val sources by sourcesViewModel.sources.collectAsState()
-    val hideReactions by sourcesViewModel.hideReactions.collectAsState()
+    val layout by sourcesViewModel.layout.collectAsState()
+    var preview by remember { mutableStateOf<FeedPost?>(null) }
     val posts = controller.posts
     val status = controller.status
     val listState = controller.fullListState
@@ -135,7 +136,8 @@ fun SourceScreen(
                     items(posts, key = { it.id }, contentType = { it.body.media.size.coerceAtMost(4) }) { post ->
                         PostItem(
                             post = post,
-                            showReactions = !hideReactions,
+                            layout = layout,
+                            onLongPress = { preview = post },
                             // In a group the interesting name is who wrote, not the group again.
                             byAuthor = true,
                             onOpen = { onOpenPost(post) },
@@ -143,10 +145,7 @@ fun SourceScreen(
                             onOpenLink = onOpenLink,
                             onOpenMedia = { media, tapped -> onOpenMedia(post, media, tapped) },
                         )
-                        HorizontalDivider(
-                            thickness = 6.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        )
+                        PostDivider(layout)
                     }
                     item(key = "footer", contentType = "footer") {
                         if (status == FeedStatus.NeedsLogin) {
@@ -165,6 +164,19 @@ fun SourceScreen(
                 }
             }
         }
+    }
+
+    preview?.let { post ->
+        PostPreview(
+            post = post,
+            byAuthor = true,
+            isListed = null,
+            onDismiss = { preview = null },
+            onOpen = { onOpenPost(post) },
+            onOpenSource = { if (it.url != source.url) onOpenSource(it) },
+            onOpenLink = onOpenLink,
+            onOpenMedia = { media, tapped -> onOpenMedia(post, media, tapped) },
+        )
     }
 }
 

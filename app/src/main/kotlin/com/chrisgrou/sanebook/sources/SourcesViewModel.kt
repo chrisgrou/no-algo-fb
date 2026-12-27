@@ -2,7 +2,6 @@ package com.chrisgrou.sanebook.sources
 
 import android.app.Application
 import android.content.Context
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -17,11 +16,13 @@ import kotlinx.coroutines.launch
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 private val SOURCES_KEY = stringSetPreferencesKey("sources")
-private val HIDE_REACTIONS_KEY = booleanPreferencesKey("hide_reactions")
+private val LAYOUT_KEY = stringPreferencesKey("feed_layout")
 
 private val THEME_KEY = stringPreferencesKey("theme")
 
 enum class ThemeChoice(val label: String) { System("Όπως το κινητό"), Light("Φωτεινό"), Dark("Σκούρο") }
+
+enum class FeedLayout(val label: String) { Large("Μεγάλες εικόνες"), Compact("Λίστα") }
 
 private val WHITESPACE = Regex("\\s+")
 
@@ -46,8 +47,13 @@ class SourcesViewModel(application: Application) : AndroidViewModel(application)
     val sources: StateFlow<Set<String>?> = store.data.map { it[SOURCES_KEY] ?: emptySet() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val hideReactions: StateFlow<Boolean> = store.data.map { it[HIDE_REACTIONS_KEY] ?: false }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val layout: StateFlow<FeedLayout> = store.data
+        .map { saved -> FeedLayout.entries.find { it.name == saved[LAYOUT_KEY] } ?: FeedLayout.Large }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, FeedLayout.Large)
+
+    fun setLayout(layout: FeedLayout) {
+        viewModelScope.launch { store.edit { it[LAYOUT_KEY] = layout.name } }
+    }
 
     val theme: StateFlow<ThemeChoice> = store.data
         .map { saved -> ThemeChoice.entries.find { it.name == saved[THEME_KEY] } ?: ThemeChoice.System }
@@ -67,10 +73,6 @@ class SourcesViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun rename(oldName: String, newName: String) = update { it - oldName + newName.trim() }
-
-    fun setHideReactions(hide: Boolean) {
-        viewModelScope.launch { store.edit { it[HIDE_REACTIONS_KEY] = hide } }
-    }
 
     private fun update(change: (Set<String>) -> Set<String>) {
         viewModelScope.launch { store.edit { it[SOURCES_KEY] = change(it[SOURCES_KEY] ?: emptySet()) } }

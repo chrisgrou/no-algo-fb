@@ -34,6 +34,7 @@ import com.chrisgrou.sanebook.feed.PhotoSaver
 import com.chrisgrou.sanebook.feed.PhotoViewer
 import com.chrisgrou.sanebook.feed.PostScreen
 import com.chrisgrou.sanebook.feed.PostSource
+import com.chrisgrou.sanebook.feed.SearchScreen
 import com.chrisgrou.sanebook.feed.SourceScreen
 import com.chrisgrou.sanebook.feed.VideoPlayer
 import com.chrisgrou.sanebook.settings.SettingsScreen
@@ -41,6 +42,7 @@ import com.chrisgrou.sanebook.settings.shareTextFile
 import com.chrisgrou.sanebook.sources.SourcesScreen
 import com.chrisgrou.sanebook.sources.SourcesViewModel
 import com.chrisgrou.sanebook.sources.ThemeChoice
+import com.chrisgrou.sanebook.sources.hasSource
 import com.chrisgrou.sanebook.update.UpdateViewModel
 import com.chrisgrou.sanebook.web.LoginScreen
 import com.chrisgrou.sanebook.web.PostWebScreen
@@ -84,6 +86,7 @@ private sealed interface Screen {
     data class Web(val url: String) : Screen
     data object Settings : Screen
     data object Sources : Screen
+    data object Search : Screen
 }
 
 private sealed interface Viewer {
@@ -103,7 +106,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
     val stack = remember { mutableStateListOf<Screen>(if (isLoggedIn()) Screen.Feed else Screen.Login) }
 
     var viewer by remember { mutableStateOf<Viewer?>(null) }
-    val hideReactions by sourcesViewModel.hideReactions.collectAsState()
+    val sources by sourcesViewModel.sources.collectAsState()
 
     // Ignored once another screen is on top, so a double tap doesn't open two.
     fun open(from: Screen, next: () -> Screen) {
@@ -159,12 +162,23 @@ private fun App(sourcesViewModel: SourcesViewModel) {
             onOpenSettings = { open(current) { Screen.Settings } },
             onOpenSources = { open(current) { Screen.Sources } },
             onLogin = { startAt(Screen.Login) },
+            onSearch = { open(current) { Screen.Search } },
+        )
+        Screen.Search -> SearchScreen(
+            feeds = feeds,
+            sources = sources.orEmpty(),
+            onBack = { back(current) },
+            onOpenPost = { openPost(current, it) },
+            onOpenSource = { openSource(current, it) },
+            onOpenLink = { open(current) { Screen.Web(it) } },
         )
         // Keyed: the one below may be of the same kind, and must not inherit its state.
         is Screen.Post -> key(current) {
             PostScreen(
                 controller = current.comments,
-                showReactions = !hideReactions,
+                isListed = sources.orEmpty().hasSource(current.comments.post.source),
+                onAdd = { sourcesViewModel.add(listOf(current.comments.post.source)) },
+                onRemove = { sourcesViewModel.remove(current.comments.post.source) },
                 onBack = { back(current) },
                 onLogin = { startAt(Screen.Login) },
                 onOpenSource = { openSource(current, it) },

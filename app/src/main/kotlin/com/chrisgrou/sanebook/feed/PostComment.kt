@@ -11,7 +11,7 @@ data class PostComment(
     /** Its text, pictures and author, in the same shape as a post's. */
     val body: PostBody,
     val timeSeconds: Long,
-    val reactions: Int?,
+    val myReaction: Int?,
     val replies: Int?,
 )
 
@@ -41,7 +41,7 @@ fun parseComments(json: String): List<PostComment> {
                 parentId = item.text("parent"),
                 body = parseBody(item),
                 timeSeconds = item.optLong("time", 0L),
-                reactions = item.count("reactions"),
+                myReaction = item.count("myReaction"),
                 replies = item.count("replies"),
             )
         }.getOrNull()

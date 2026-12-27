@@ -13,7 +13,8 @@ The two install side by side and update from separate releases.
   covered by our own list. `assets/feed_reader.js` reads the posts out of the JSON that
   page downloads for itself.
 - `feed/FeedScreen.kt` draws them. Three views: the allow-list (default), everything
-  followed, and Facebook's own home feed.
+  followed, and Facebook's own home feed. Two layouts: large pictures (default) and a list.
+- `feed/Preview.kt` shows a held post or comment whole, over the screen it was held on.
 - `feed/PostScreen.kt` shows a post with its comments, which `feed/CommentsController.kt`
   reads the same way from the post's own page. Videos play in `feed/VideoPlayer.kt`.
 - `feed/SourceScreen.kt` shows the posts of one group, page or person.

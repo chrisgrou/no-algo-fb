@@ -51,7 +51,8 @@ data class FeedPost(
     /** 0 when Facebook didn't say. */
     val timeSeconds: Long,
     val url: String?,
-    val reactions: Int?,
+    /** The user's own reaction, see [Reaction]; other people's aren't shown anywhere. */
+    val myReaction: Int?,
     val comments: Int?,
     val shared: PostBody?,
 ) {
@@ -76,7 +77,7 @@ private fun parsePost(json: JSONObject) = FeedPost(
     groupUrl = json.text("groupUrl"),
     timeSeconds = json.optLong("time", 0L),
     url = json.text("url"),
-    reactions = json.count("reactions"),
+    myReaction = json.count("myReaction"),
     comments = json.count("comments"),
     shared = json.optJSONObject("shared")?.let(::parseBody),
 )
