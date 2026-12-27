@@ -42,7 +42,7 @@ fun createPageReader(
     handleLogin: () -> Unit,
 ): WebView {
     val reads = if (handleComments != null) "comments" else "posts"
-    val wanted = post?.let { JSONObject().put("id", it.id).putOpt("target", it.target).toString() } ?: "null"
+    val wanted = post?.let { JSONObject().put("id", it.id).putOpt("target", it.target).putOpt("url", it.url).toString() } ?: "null"
     val script = "window.__ffwReads = '$reads';\nwindow.__ffwPost = $wanted;\n" +
         context.assets.open("feed_reader.js").bufferedReader().use { it.readText() }
     val documentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)

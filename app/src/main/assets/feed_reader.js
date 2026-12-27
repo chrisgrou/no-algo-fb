@@ -529,6 +529,8 @@
   // Facebook's answers to the requests that react and comment, counted by kind.
   var answers = { react: { ok: 0, failed: 0 }, comment: { ok: 0, failed: 0 } };
 
+  var mutations = [];
+
   function mutationIn(body) {
     var name = null;
     safely(function () {
@@ -537,6 +539,7 @@
       else if (body.get) name = body.get('fb_api_req_friendly_name');
     });
     if (!name || !/Mutation$/.test(name)) return null;
+    if (mutations.length < 40) mutations.push(name);
     if (/FeedbackReact/.test(name)) return 'react';
     return /CreateComment|CommentCreate/.test(name) ? 'comment' : null;
   }
@@ -700,8 +703,9 @@
 
   var action = 'idle';
 
+  // On a reel the names carry a count, "Remove Like, 2.5K reactions" (from a capture).
   function labelOf(element) {
-    return (element.getAttribute('aria-label') || buttonText(element)).trim();
+    return (element.getAttribute('aria-label') || buttonText(element)).trim().replace(/,\s*\d.*$/, '');
   }
 
   function all(root, selector) { return Array.prototype.slice.call(root.querySelectorAll(selector)); }
@@ -855,6 +859,19 @@
   // Further comments are on their way only when asked for.
   function lookFurther() { window.__ffwFeed.moreComments(); }
 
+  // "React", or "Change Like reaction" once there is one: opens the row and nothing else.
+  var OPENER = /^(react|change .+ reaction|αντίδραση|αλλαγή .+)$/i;
+
+  function openerBeside(button) {
+    var node = button.parentElement;
+    for (var level = 0; node && level < 5; level++, node = node.parentElement) {
+      var inside = all(node, '[role="button"]').filter(function (other) { return OPENER.test(labelOf(other)); });
+      // More than one: this reaches into another post.
+      if (inside.length) return inside.length === 1 ? inside[0] : null;
+    }
+    return null;
+  }
+
   function react(key, wanted) {
     waitFor(function () { return reactButton(key); }, 12000, function (button) {
       var text = labelOf(button);
@@ -871,8 +888,7 @@
       }
       // The others are in a row that appears on hovering; only what is new there counts.
       var before = new Set(all(document, '[role="button"]'));
-      var opener = all(button.parentElement.parentElement || button.parentElement, '[role="button"]')
-        .filter(function (other) { return /^(react|αντίδραση)$/i.test(labelOf(other)); })[0];
+      var opener = openerBeside(button);
       if (opener) { before.add(opener); opener.click(); } else hover(button);
       waitFor(function () {
         return all(document, '[role="button"]').filter(function (option) {
@@ -881,7 +897,11 @@
         })[0];
       }, 5000, function (option) {
         confirm('react', function () { option.click(); }, 10000);
-      }, function () { action = 'failed:picker'; });
+      }, function () {
+        probed = all(document, '[role="button"], [role="menuitem"]')
+          .filter(function (e) { return !before.has(e); }).map(labelOf).slice(0, 20);
+        action = 'failed:picker';
+      });
     }, function () { action = 'failed:button'; }, key ? lookFurther : null);
   }
 
@@ -966,6 +986,7 @@
   }
 
   var probed = [];
+  var reelOpened = false;
 
   // What the buttons of the post's page are called, where they sit and what they are near.
   function pageShape() {
@@ -1022,7 +1043,18 @@
       return 'switching';
     },
     moreComments: function () {
-      window.scrollTo(0, document.documentElement.scrollHeight);
+      if (/^\/reel\//.test(location.pathname)) {
+        // Closed behind its "Comment, 44 comments" button. Scrolling the page instead would
+        // go on to the next reel.
+        var opener = reelOpened ? null : ofWantedPost(all(document, '[role="button"]').filter(function (button) {
+          return shown(button) && OPENS_BOX.test(labelOf(button));
+        }));
+        if (opener) { reelOpened = true; opener.click(); return; }
+        var articles = all(document, '[role="article"]').filter(shown);
+        if (articles.length) articles[articles.length - 1].scrollIntoView({ block: 'nearest' });
+      } else {
+        window.scrollTo(0, document.documentElement.scrollHeight);
+      }
       var buttons = buttonsIn(document, asksForComments);
       if (buttons.length) buttons[buttons.length - 1].click();
     },
@@ -1067,7 +1099,7 @@
           .slice(0, 80).map(function (e) {
             return e.getAttribute('role') + ':' + String(e.getAttribute('aria-label') || '').slice(0, 40);
           })) +
-        '\nlast action: ' + action + ' answers: ' + JSON.stringify(answers)) +
+        '\nlast action: ' + action + ' answers: ' + JSON.stringify(answers) + '\nrequests: ' + mutations.join(' ')) +
         '\n\n' + samples.map(skeleton).join('\n\n=====\n\n');
     },
   };
