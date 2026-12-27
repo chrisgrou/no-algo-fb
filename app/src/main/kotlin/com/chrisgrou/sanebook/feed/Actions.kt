@@ -182,7 +182,8 @@ fun CommentActions(
     }
 }
 
-/** Under what was held if it fits there, else over it, else at the foot of the screen. */
+/** Always low: under what was held, or at the foot of the screen when that ends further
+ *  down. Never above, so the hand knows where to go. */
 private class BesideAnchor(private val margin: Int) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -192,11 +193,7 @@ private class BesideAnchor(private val margin: Int) : PopupPositionProvider {
     ): IntOffset {
         val x = (windowSize.width - popupContentSize.width) / 2
         val lowest = windowSize.height - popupContentSize.height - margin * 4
-        val y = when {
-            anchorBounds.bottom <= lowest -> anchorBounds.bottom
-            anchorBounds.top - popupContentSize.height >= margin * 6 -> anchorBounds.top - popupContentSize.height
-            else -> lowest
-        }
+        val y = minOf(anchorBounds.bottom, lowest)
         return IntOffset(x, y)
     }
 }

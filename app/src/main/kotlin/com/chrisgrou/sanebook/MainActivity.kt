@@ -226,8 +226,6 @@ private fun App(sourcesViewModel: SourcesViewModel) {
         val post = peek ?: return
         peek = null
         post.close()
-        // Back to where it was picked from, for the next one.
-        showNotifications = true
     }
 
     @Composable
@@ -265,7 +263,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
                     shareTextFile(context, "sanebook_comments", it + failureOf(interactions))
                 }
             },
-            onExpand = if (popup) ::settle else null,
+            popup = popup,
         )
     }
 
