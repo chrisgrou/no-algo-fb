@@ -19,17 +19,11 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.union
@@ -78,6 +72,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -126,17 +121,11 @@ fun PostScreen(
     var held by remember { mutableStateOf<String?>(null) }
     var toDelete by remember { mutableStateOf<PostComment?>(null) }
     val interactions = LocalInteractions.current
-    val box = remember { FocusRequester() }
-    var wantsBox by remember { mutableStateOf(compose) }
-    LaunchedEffect(wantsBox) {
-        if (wantsBox) {
-            box.requestFocus()
-            wantsBox = false
-        }
-    }
+    // Goes up with every wish to write.
+    var boxWanted by remember { mutableIntStateOf(if (compose) 1 else 0) }
     fun replyTo(comment: PostComment) {
         controller.answer(comment)
-        wantsBox = true
+        boxWanted++
     }
     // Opened for one comment, as from a notification: it is the first under the post. Under
     // a tall post it is brought up, with the end of the post still showing over it.
@@ -240,7 +229,7 @@ fun PostScreen(
                     onOpenOnFacebook = { onOpenLink(url) },
                     reaction = interactions?.reactionTo(post.id, post.myReaction) ?: post.myReaction,
                     onReact = { interactions?.react(post, null, it, controller) },
-                    focus = box,
+                    focusRequest = boxWanted,
                 )
             }
         },
@@ -277,7 +266,7 @@ fun PostScreen(
                                 onOpenLink = onOpenLink,
                                 onCompose = {
                                     controller.answer(null)
-                                    wantsBox = true
+                                    boxWanted++
                                 },
                                 open = controller,
                             )
@@ -321,7 +310,7 @@ fun PostScreen(
                                     onReply = { replyTo(row.comment) },
                                     onEdit = {
                                         controller.startEditing(row.comment)
-                                        wantsBox = true
+                                        boxWanted++
                                     },
                                     onDelete = { toDelete = row.comment },
                                 )
@@ -526,7 +515,7 @@ internal fun ReplyBar(
     onOpenOnFacebook: () -> Unit,
     reaction: Int?,
     onReact: (Int?) -> Unit,
-    focus: FocusRequester = remember { FocusRequester() },
+    focusRequest: Int = 0,
     editing: Boolean = false,
 ) {
     var picking by remember { mutableStateOf(false) }
@@ -571,34 +560,24 @@ internal fun ReplyBar(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                BasicTextField(
-                    value = text,
-                    onValueChange = onText,
-                    enabled = !sending,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    maxLines = 5,
-                    modifier = Modifier.weight(1f).focusRequester(focus),
-                    decorationBox = { field ->
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .heightIn(min = 44.dp)
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                        ) {
-                            if (text.isEmpty()) {
-                                Text(
-                                    if (replyingTo == null) "Γράψε σχόλιο…" else "Γράψε απάντηση…",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            field()
-                        }
-                    },
-                )
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .heightIn(min = 44.dp)
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    WritingField(
+                        text = text,
+                        onText = onText,
+                        hint = if (replyingTo == null) "Γράψε σχόλιο…" else "Γράψε απάντηση…",
+                        enabled = !sending,
+                        focusRequest = focusRequest,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 when {
                     sending -> Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
