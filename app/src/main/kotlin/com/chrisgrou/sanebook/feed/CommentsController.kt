@@ -264,16 +264,37 @@ class CommentsController(
             suggesting = false
             return
         }
+        // These are known here already, and are who one mostly means.
+        val near = matching(people(), query)
+        suggestions = near
+        if (!enoughToAsk(query)) return
         lookJob = scope.launch {
             delay(TYPING_PAUSE_MS)
             suggesting = true
             if (!untilOk("suggest(${JSONObject.quote(query)})")) return@launch
             delay(NAMES_CHANGE_MS)
             repeat(NAMES_POLLS) {
-                suggestions = parseNames(ask("suggestions()"))
+                val offered = parseNames(ask("suggestions()"))
+                suggestions = near + offered.filter { other -> near.none { it.name == other.name } }
                 delay(LOOK_EVERY_MS)
             }
         }
+    }
+
+    /** Who is answered, then the thread they are in, the post's author and everyone else. */
+    private fun people(): List<NameSuggestion> {
+        val answered = replyTo
+        val thread = answered?.let { it.parentId ?: it.id }
+        fun PostBody.person(detail: String) =
+            // Someone anonymous has no page, and can't be named.
+            if (author == null || authorUrl == null) null else NameSuggestion(author, detail, authorPicture, near = true)
+        return buildList {
+            answered?.takeIf { !it.mine }?.let { add(it.body.person("Απαντάς σε αυτό το σχόλιο")) }
+            val (here, elsewhere) = comments.values.filter { !it.mine }.partition { thread != null && (it.id == thread || it.parentId == thread) }
+            here.forEach { add(it.body.person("Στην ίδια συζήτηση")) }
+            add(post.body.person("Έγραψε το ποστ"))
+            elsewhere.forEach { add(it.body.person("Στα σχόλια")) }
+        }.filterNotNull().distinctBy { it.name to it.picture }
     }
 
     /** Puts a name in the place of the "@" and letters that end at [cursor]. */
@@ -282,7 +303,11 @@ class CommentsController(
         val start = draft.lastIndexOf('@', (cursor - 1).coerceAtLeast(0))
         if (start < 0) return
         val after = draft.substring(cursor.coerceIn(start, draft.length))
-        mentions = mentions + Mention(picked.name, query, picked.detail)
+        mentions = mentions + if (picked.near) {
+            Mention(picked.name, picked.name, "", near = true, picture = picked.picture)
+        } else {
+            Mention(picked.name, query, picked.detail)
+        }
         draft = draft.substring(0, start) + picked.name + " " + after.removePrefix(" ")
         caret = start + picked.name.length + 1
         lookUpName("")

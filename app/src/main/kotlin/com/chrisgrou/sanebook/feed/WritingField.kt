@@ -70,7 +70,7 @@ fun WritingField(
                 background = null
                 setPadding(0, 0, 0, 0)
                 minHeight = 0
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                gravity = Gravity.TOP or Gravity.START
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                     InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
                 maxLines = MOST_LINES

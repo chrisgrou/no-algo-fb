@@ -4,11 +4,16 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -50,17 +55,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 
 private const val MOST_NAMES = 4
 private const val GIFS_AHEAD = 4
 
-// So much of the screen at most, so that comments stay in sight above, keyboard and all.
+// How far the field grows by itself, so that comments stay in sight above, keyboard and all.
 private const val FIELD_SHARE = 0.25f
+private val LOWEST = 68.dp
+
+// Of the place it is in, what a field pulled larger leaves: the title, some of the comments
+// and its own buttons.
+private val LEFT_ABOVE = 230.dp
 
 /** What a comment can carry besides text, and what is offered while it is written. */
 class WritingExtras(
@@ -88,7 +102,8 @@ class WritingExtras(
 /**
  * Where a comment or a reply is written, with the post's reaction beside it. While writing,
  * the field takes the whole width and grows with the text. The list above ends where this
- * begins, so nothing in it is ever out of reach.
+ * begins, so nothing in it is ever out of reach. The handle on top makes the field as tall
+ * as wanted until what was being written is sent.
  */
 @Composable
 internal fun ReplyBar(
@@ -110,115 +125,138 @@ internal fun ReplyBar(
     var cursor by remember { mutableIntStateOf(0) }
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val writing = keyboard || text.isNotEmpty() || extras.attachment != null || replyingTo != null || editing || sending
-    val tallest = (LocalConfiguration.current.screenHeightDp * FIELD_SHARE).dp
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp) {
-        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
-            if (picking) {
-                Box(Modifier.padding(horizontal = 6.dp)) {
-                    ReactionRow(reaction) {
-                        picking = false
-                        onReact(it)
+    var pulled by remember { mutableStateOf<Dp?>(null) }
+    var fieldHeight by remember { mutableIntStateOf(0) }
+    LaunchedEffect(writing) { if (!writing) pulled = null }
+    val density = LocalDensity.current
+    BoxWithConstraints {
+        val most = maxOf(maxHeight - with(density) { WindowInsets.ime.getBottom(density).toDp() } - LEFT_ABOVE, LOWEST)
+        val tallest = minOf((LocalConfiguration.current.screenHeightDp * FIELD_SHARE).dp, most).coerceAtLeast(LOWEST)
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp) {
+            Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
+                if (writing) {
+                    val pull = rememberDraggableState { delta ->
+                        with(density) { pulled = ((pulled ?: fieldHeight.toDp()) - delta.toDp()).coerceIn(LOWEST, most) }
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().height(24.dp).draggable(pull, Orientation.Vertical).semantics { contentDescription = "Ύψος πεδίου" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)))
                     }
                 }
-            }
-            AnimatedVisibility(replyingTo != null || editing) {
-                Row(Modifier.padding(start = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (editing) "Επεξεργασία του σχολίου σου" else "Απάντηση σε ${replyingTo.orEmpty()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = onCancelReply) {
-                        Icon(Icons.Filled.Close, contentDescription = "Ακύρωση")
+                if (picking) {
+                    Box(Modifier.padding(horizontal = 6.dp)) {
+                        ReactionRow(reaction) {
+                            picking = false
+                            onReact(it)
+                        }
                     }
                 }
-            }
-            if (error != null) {
-                Row(Modifier.padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        error,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onOpenOnFacebook) { Text("Facebook") }
+                AnimatedVisibility(replyingTo != null || editing) {
+                    Row(Modifier.padding(start = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (editing) "Επεξεργασία του σχολίου σου" else "Απάντηση σε ${replyingTo.orEmpty()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = onCancelReply) {
+                            Icon(Icons.Filled.Close, contentDescription = "Ακύρωση")
+                        }
+                    }
                 }
-            }
-            if (extras.gifs != null) {
-                GifPanel(extras.gifs, extras.gifQuery, extras.onSearchGifs, extras.onMoreGifs, extras.onPickGif, extras.onCloseGifs)
-            }
-            Names(extras.suggestions) { extras.onPickName(it, cursor) }
-            extras.attachment?.takeIf { !editing }?.let { AttachmentRow(it, text.isNotBlank(), sending, extras.onDropAttachment) }
-            Row(
-                Modifier.padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = if (writing) 0.dp else 9.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .heightIn(min = if (writing) 68.dp else 44.dp, max = maxOf(tallest, 68.dp))
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
-                    contentAlignment = if (writing) Alignment.TopStart else Alignment.CenterStart,
+                if (error != null) {
+                    Row(Modifier.padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onOpenOnFacebook) { Text("Facebook") }
+                    }
+                }
+                if (extras.gifs != null) {
+                    GifPanel(extras.gifs, extras.gifQuery, extras.onSearchGifs, extras.onMoreGifs, extras.onPickGif, extras.onCloseGifs)
+                }
+                Names(extras.suggestions) { extras.onPickName(it, cursor) }
+                extras.attachment?.takeIf { !editing }?.let { AttachmentRow(it, text.isNotBlank(), sending, extras.onDropAttachment) }
+                Row(
+                    Modifier.padding(start = 12.dp, end = 12.dp, top = if (writing) 0.dp else 9.dp, bottom = if (writing) 0.dp else 9.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    WritingField(
-                        text = text,
-                        onText = onText,
-                        hint = if (replyingTo == null) "Γράψε σχόλιο…" else "Γράψε απάντηση…",
-                        enabled = !sending,
-                        focusRequest = focusRequest,
-                        modifier = Modifier.fillMaxWidth(),
-                        caret = extras.caret,
-                        onCaret = { cursor = it },
-                        names = remember(text, extras.mentions) { mentionRanges(text, extras.mentions).map { it.first } },
-                    )
-                }
-                if (!writing) {
-                    IconButton(onClick = { picking = !picking }) {
-                        val mine = reaction?.let { Reaction.entries.getOrNull(it) }
-                        if (mine != null) {
-                            ReactionIcon(mine, 26.dp)
-                        } else {
-                            Icon(Icons.Outlined.ThumbUp, contentDescription = "Αντίδραση")
-                        }
-                    }
-                }
-            }
-            LaunchedEffect(text, cursor) { extras.onBeforeCaret(text.take(cursor)) }
-            if (writing) {
-                Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    if (extras.photo && !editing) {
-                        IconButton(onClick = extras.onPhoto, enabled = !sending) {
-                            Icon(Icons.Outlined.Image, contentDescription = "Φωτογραφία", tint = tint)
-                        }
-                    }
-                    if (extras.gif && !editing) {
-                        IconButton(
-                            onClick = { if (extras.gifs == null) extras.onSearchGifs("") else extras.onCloseGifs() },
-                            enabled = !sending,
-                        ) {
-                            Icon(Icons.Outlined.GifBox, contentDescription = "GIF", tint = if (extras.gifs != null) MaterialTheme.colorScheme.primary else tint)
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    if (sending) {
-                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                        }
-                    } else {
-                        val ready = text.isNotBlank() || extras.attachment != null && !editing
-                        IconButton(onClick = onSend, enabled = ready) {
-                            Icon(
-                                Icons.Filled.Send,
-                                contentDescription = "Αποστολή",
-                                tint = if (ready) MaterialTheme.colorScheme.primary else tint.copy(alpha = 0.4f),
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .then(
+                                pulled?.takeIf { writing }?.let { Modifier.height(it.coerceAtMost(most)) }
+                                    ?: Modifier.heightIn(min = if (writing) LOWEST else 44.dp, max = tallest),
                             )
+                            .onSizeChanged { fieldHeight = it.height }
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                        contentAlignment = if (writing) Alignment.TopStart else Alignment.CenterStart,
+                    ) {
+                        WritingField(
+                            text = text,
+                            onText = onText,
+                            hint = if (replyingTo == null) "Γράψε σχόλιο…" else "Γράψε απάντηση…",
+                            enabled = !sending,
+                            focusRequest = focusRequest,
+                            // All of a field pulled larger can be touched to write.
+                            modifier = if (pulled != null && writing) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+                            caret = extras.caret,
+                            onCaret = { cursor = it },
+                            names = remember(text, extras.mentions) { mentionRanges(text, extras.mentions).map { it.first } },
+                        )
+                    }
+                    if (!writing) {
+                        IconButton(onClick = { picking = !picking }) {
+                            val mine = reaction?.let { Reaction.entries.getOrNull(it) }
+                            if (mine != null) {
+                                ReactionIcon(mine, 26.dp)
+                            } else {
+                                Icon(Icons.Outlined.ThumbUp, contentDescription = "Αντίδραση")
+                            }
+                        }
+                    }
+                }
+                LaunchedEffect(text, cursor) { extras.onBeforeCaret(text.take(cursor)) }
+                if (writing) {
+                    Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (extras.photo && !editing) {
+                            IconButton(onClick = extras.onPhoto, enabled = !sending) {
+                                Icon(Icons.Outlined.Image, contentDescription = "Φωτογραφία", tint = tint)
+                            }
+                        }
+                        if (extras.gif && !editing) {
+                            IconButton(
+                                onClick = { if (extras.gifs == null) extras.onSearchGifs("") else extras.onCloseGifs() },
+                                enabled = !sending,
+                            ) {
+                                Icon(Icons.Outlined.GifBox, contentDescription = "GIF", tint = if (extras.gifs != null) MaterialTheme.colorScheme.primary else tint)
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (sending) {
+                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                            }
+                        } else {
+                            val ready = text.isNotBlank() || extras.attachment != null && !editing
+                            IconButton(onClick = onSend, enabled = ready) {
+                                Icon(
+                                    Icons.Filled.Send,
+                                    contentDescription = "Αποστολή",
+                                    tint = if (ready) MaterialTheme.colorScheme.primary else tint.copy(alpha = 0.4f),
+                                )
+                            }
                         }
                     }
                 }

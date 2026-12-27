@@ -1,6 +1,8 @@
 package com.chrisgrou.sanebook
 
 import com.chrisgrou.sanebook.feed.Mention
+import com.chrisgrou.sanebook.feed.NameSuggestion
+import com.chrisgrou.sanebook.feed.matching
 import com.chrisgrou.sanebook.feed.mentionRanges
 import com.chrisgrou.sanebook.feed.nameBeingTyped
 import com.chrisgrou.sanebook.feed.partsOf
@@ -21,10 +23,20 @@ class WritingTest {
     fun aNameIsBeingTyped() {
         assertEquals("oly", nameBeingTyped("Γεια @oly"))
         assertEquals("ann le", nameBeingTyped("@ann le"))
-        assertNull(nameBeingTyped("@a"))
+        assertEquals("a", nameBeingTyped("@a"))
+        assertEquals("", nameBeingTyped("Γεια @"))
         assertNull(nameBeingTyped("me@mail"))
         assertNull(nameBeingTyped("@ann που λες και εσύ"))
         assertNull(nameBeingTyped("Γεια"))
+    }
+
+    @Test
+    fun peopleInTheDiscussion() {
+        val people = listOf("Γιώργος Πάπας", "Άννα Λη", "Ann Lee").map { NameSuggestion(it, "", null, near = true) }
+        assertEquals(people, matching(people, ""))
+        assertEquals(listOf("Γιώργος Πάπας"), matching(people, "παπ").map { it.name })
+        assertEquals(listOf("Άννα Λη"), matching(people, "αννα").map { it.name })
+        assertEquals(emptyList<Any>(), matching(people, "ώργος"))
     }
 
     @Test

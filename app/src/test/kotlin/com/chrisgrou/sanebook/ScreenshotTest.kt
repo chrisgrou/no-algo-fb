@@ -183,7 +183,7 @@ class ScreenshotTest {
                 extras = WritingExtras(
                     photo = true, gif = true,
                     mentions = listOf(Mention("Olympiacos FC", "oly", "Page")),
-                    suggestions = listOf(NameSuggestion("Olympiacos B.C.", "Page · 435K followers", null), NameSuggestion("Olympiacos SFP", "Page · 108K followers", null)),
+                    suggestions = listOf(NameSuggestion("Olympia Μ.", "Απαντάς σε αυτό το σχόλιο", null, near = true), NameSuggestion("Olympiacos B.C.", "Page · 435K followers", null), NameSuggestion("Olympiacos SFP", "Page · 108K followers", null)),
                 ),
             )
             ReplyBar(

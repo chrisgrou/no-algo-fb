@@ -11,20 +11,31 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.text.Normalizer
 
 private const val MAX_SIDE = 2048
 private const val QUALITY = 88
+private const val MIN_QUERY = 2
 private const val MAX_QUERY = 30
 private const val MAX_QUERY_WORDS = 3
-private val NAME_BEING_TYPED = Regex("(?:^|\\s)@(\\S[^@\n]*)$")
+private val ACCENTS = Regex("\\p{Mn}+")
+private val NAME_BEING_TYPED = Regex("(?:^|\\s)@((?:\\S[^@\n]*)?)$")
 
-/** Someone the page offered for the letters typed after "@". */
+/** Someone to name for the letters typed after "@": offered by the page, or [near], which is
+ *  taking part in the discussion. */
 @Immutable
-data class NameSuggestion(val name: String, val detail: String, val picture: String?)
+data class NameSuggestion(val name: String, val detail: String, val picture: String?, val near: Boolean = false)
 
 /** A name picked from them; [query] finds it again on the page when the comment is sent. */
 @Immutable
-data class Mention(val name: String, val query: String, val detail: String)
+data class Mention(
+    val name: String,
+    val query: String,
+    val detail: String,
+    /** For someone in the discussion, whose picture tells them from others of that name. */
+    val near: Boolean = false,
+    val picture: String? = null,
+)
 
 @Immutable
 data class Gif(val label: String, val src: String)
@@ -37,10 +48,23 @@ sealed interface Attachment {
     data class Animated(val gif: Gif, val query: String) : Attachment
 }
 
-/** The letters after an "@" just before the cursor, or null when no name is being typed. */
+/** The letters after an "@" just before the cursor, none yet perhaps; null when no name is
+ *  being typed. */
 fun nameBeingTyped(beforeCursor: String): String? =
     NAME_BEING_TYPED.find(beforeCursor)?.groupValues?.get(1)
-        ?.takeIf { it.trim().length in 2..MAX_QUERY && it.trim().split(' ').size <= MAX_QUERY_WORDS }
+        ?.takeIf { it.trim().length <= MAX_QUERY && it.trim().split(' ').size <= MAX_QUERY_WORDS }
+
+/** Too few letters bring anyone from Facebook. */
+fun enoughToAsk(query: String): Boolean = query.trim().length >= MIN_QUERY
+
+/** Those of [people] with a name, first or last, that starts with what was typed. */
+fun matching(people: List<NameSuggestion>, query: String): List<NameSuggestion> {
+    val typed = plain(query.trim())
+    return people.filter { person -> plain(person.name).let { it.startsWith(typed) || it.contains(" $typed") } }
+}
+
+private fun plain(text: String) =
+    Normalizer.normalize(text, Normalizer.Form.NFD).replace(ACCENTS, "").lowercase().replace('ς', 'σ')
 
 /** Where each picked name stands in the text. One the user has changed since is just text. */
 fun mentionRanges(text: String, mentions: List<Mention>): List<Pair<IntRange, Mention>> {
@@ -66,7 +90,9 @@ fun partsOf(text: String, mentions: List<Mention>): JSONArray {
     var from = 0
     mentionRanges(text, mentions).forEach { (range, mention) ->
         plain(text.substring(from, range.first))
-        parts.put(JSONObject().put("mention", mention.name).put("query", mention.query).put("detail", mention.detail))
+        val part = JSONObject().put("mention", mention.name).put("query", mention.query).put("detail", mention.detail)
+        if (mention.near) part.put("near", true).put("picture", mention.picture)
+        parts.put(part)
         from = range.last + 1
     }
     plain(text.substring(from))

@@ -1529,14 +1529,26 @@
 
   function ats(box) { return (box.textContent.match(/@/g) || []).length; }
 
+  // A picture has the same file name in every size it is served in.
+  function pictureFile(url) { return ((/\/([^\/?#]+)(?:[?#]|$)/.exec(String(url || '').replace(/^https?:\/\/[^\/]+/, '')) || [])[1]) || null; }
+
+  // The option meant by a name. For someone in the discussion only the picture tells them from
+  // others of the same name; when it doesn't, nobody is picked rather than a stranger.
+  function offered(part) {
+    var named = options().filter(function (o) { return o.name === part.mention && (!part.detail || o.detail === part.detail); });
+    var file = part.near && pictureFile(part.picture);
+    if (!part.near) return named[0];
+    var same = named.filter(function (o) { return file && pictureFile(o.picture) === file; });
+    if (same.length === 1) return same[0];
+    return named.length === 1 && (!file || !pictureFile(named[0].picture)) ? named[0] : null;
+  }
+
   // Writes "@" and the letters the name was found with, and picks it from the list. It has
   // been picked once the "@" is gone, the name is there and the list has closed.
   function mention(box, part, then, otherwise) {
     var before = ats(box);
     insert(box, '@' + part.query, function () {
-      waitFor(function () {
-        return options().filter(function (o) { return o.name === part.mention && (!part.detail || o.detail === part.detail); })[0];
-      }, 8000, function (option) {
+      waitFor(function () { return offered(part); }, 8000, function (option) {
         var picked = function () {
           return ats(box) <= before && !options().length && squeezed(box.textContent).indexOf(squeezed(part.mention)) >= 0;
         };
@@ -1557,7 +1569,7 @@
           setTimeout(function () { attempt(next + 1); }, 1200);
         })(0);
       }, function () {
-        note('offered: ' + options().map(function (o) { return o.name + '/' + o.detail; }).join(' | '));
+        note('wanted ' + pictureFile(part.picture) + ', offered: ' + options().map(function (o) { return o.name + '/' + o.detail + '/' + pictureFile(o.picture); }).join(' | '));
         otherwise();
       });
     }, otherwise);
@@ -1628,6 +1640,10 @@
     var finish = function () {
       confirm('comment', function () { send(box); }, 15000, null, withPhoto ? null : function () { announce(plain, parent); });
     };
+    // Facebook may open the box for an answer with the name of who is answered already in it.
+    var there = squeezed(box.textContent);
+    if (there) note('the box had "' + box.textContent.slice(0, 60) + '"');
+    if (parts[0] && parts[0].mention && there === squeezed(parts[0].mention)) parts = parts.slice(1);
     (function next(index) {
       var part = parts[index];
       if (!part) {
