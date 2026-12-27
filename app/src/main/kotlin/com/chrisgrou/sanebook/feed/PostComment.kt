@@ -69,7 +69,7 @@ fun ofPost(comments: Collection<PostComment>, postId: String): Collection<PostCo
 
 /** Every comment followed by its replies. [comments] is in the order they arrived, which
  *  for top-level ones is Facebook's ranking; replies always read oldest first. */
-fun arrange(comments: Collection<PostComment>, sort: CommentSort): List<CommentRow> {
+fun arrange(comments: Collection<PostComment>, sort: CommentSort, first: String? = null): List<CommentRow> {
     val ids = comments.mapTo(HashSet()) { it.id }
     val children = comments.filter { it.parentId in ids }.groupBy { it.parentId }
     // A reply whose parent never arrived still shows, on its own.
@@ -89,11 +89,18 @@ fun arrange(comments: Collection<PostComment>, sort: CommentSort): List<CommentR
         return maxOf(hiddenBelow, (parent.replies ?: 0) - (rows.size - start))
     }
 
+    // The discussion with the comment the post was opened for goes before the rest.
+    val byId = comments.associateBy { it.id }
+    var opened = first?.let { byId[it] }
+    var steps = 0
+    while (opened?.parentId in ids && steps++ < 10) opened = byId[opened?.parentId]
+    val openedId = opened?.id
+
     when (sort) {
         CommentSort.Top -> top
         CommentSort.Recent -> top.sortedByDescending { it.timeSeconds }
         CommentSort.Oldest -> top.sortedBy { it.timeSeconds }
-    }.forEach { comment ->
+    }.sortedByDescending { it.id == openedId }.forEach { comment ->
         if (!placed.add(comment.id)) return@forEach
         val index = rows.size
         rows += CommentRow(comment, 0, 0)

@@ -65,17 +65,23 @@ jobs:
           fi
           notes=$(printf 'Build #%s\n\n%s' "$GITHUB_RUN_NUMBER" "$changelog")
 
-          gh release delete next-latest --yes --cleanup-tag -R "${{ github.repository }}" || true
-          gh release create next-latest "$apk_name" \
-            -R "${{ github.repository }}" \
-            --title "SaneBook Next (#${GITHUB_RUN_NUMBER})" \
-            --notes "$notes" \
-            --prerelease \
-            --target "${{ github.sha }}"
+          # GitHub refuses now and then, and in between the two there is no release at all.
+          for attempt in 1 2 3 4 5; do
+            gh release delete next-latest --yes --cleanup-tag -R "${{ github.repository }}" || true
+            gh release create next-latest "$apk_name" \
+              -R "${{ github.repository }}" \
+              --title "SaneBook Next (#${GITHUB_RUN_NUMBER})" \
+              --notes "$notes" \
+              --prerelease \
+              --target "${{ github.sha }}" && exit 0
+            sleep $((attempt * 10))
+          done
+          exit 1
 
       # Their own release: the app's update check reads "next-latest" and nothing else.
       - name: Publish screenshots and logs
         if: always() && github.event_name == 'push' && github.ref == 'refs/heads/sanebook-next'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

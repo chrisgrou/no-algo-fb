@@ -190,7 +190,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
             open(from) { Screen.Web(url) }
         } else if (peek == null) {
             val sort = sourcesViewModel.commentSort.value
-            peek = Screen.Post(CommentsController(context, address.post, sort, address.commentId), interactions, false)
+            peek = Screen.Post(CommentsController(context, address.post, sort, address.commentId, address.threadId), interactions, false)
         }
     }
 

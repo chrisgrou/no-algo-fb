@@ -19,6 +19,7 @@ class PostAddressTest {
         val found = postAt("$fb/groups/53/?post_id=34&comment_id=7&reply_comment_id=8&notif_id=1&ref=notif")!!
         assertEquals("34", found.post.id)
         assertEquals("8", found.commentId)
+        assertEquals("7", found.threadId)
         assertEquals("$fb/groups/53/posts/34/?comment_id=7&reply_comment_id=8&notif_id=1", found.post.url)
     }
 
@@ -31,8 +32,14 @@ class PostAddressTest {
     }
 
     @Test
+    fun photo() {
+        val photo = postAt("$fb/photo/?fbid=18632&set=a.2&comment_id=3")!!
+        assertEquals("18632", photo.post.id)
+        assertEquals("3", photo.commentId)
+    }
+
+    @Test
     fun otherPagesOpenAsTheyAre() {
-        assertNull(postAt("$fb/photo/?fbid=1&set=a.2&comment_id=3"))
         assertNull(postAt("$fb/groups/53/"))
         assertNull(postAt("$fb/reel/12/"))
     }

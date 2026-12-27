@@ -138,7 +138,7 @@ class ScreenshotTest {
     @Test
     fun notifications() = shoot("notifications", dark = true) {
         Column {
-            FeedTopBar(FeedView.Following, FeedLayout.Large, {}, {}, {}, {}, {})
+            FeedTopBar(FeedView.Following, FeedLayout.Large, {}, {}, {}, {}, {}, unread = 3)
             Box {
                 Feed(FeedLayout.Large)
                 NotificationsPopup(

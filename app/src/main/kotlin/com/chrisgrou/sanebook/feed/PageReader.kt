@@ -41,6 +41,8 @@ fun createPageReader(
     post: FeedPost? = null,
     /** Given for the page of notifications. */
     handleNotifications: ((List<FacebookNotification>) -> Unit)? = null,
+    /** Told how many notifications are new, by the pages of posts. */
+    handleUnread: (Int) -> Unit = {},
     handleLogin: () -> Unit,
 ): WebView {
     val reads = when {
@@ -66,7 +68,7 @@ fun createPageReader(
         settings.setUserAgentString(DESKTOP_USER_AGENT)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-        addJavascriptInterface(PageReaderBridge(handlePosts, handleComments ?: {}, handleNotifications ?: {}, handleLogin), "FeedReader")
+        addJavascriptInterface(PageReaderBridge(handlePosts, handleComments ?: {}, handleNotifications ?: {}, handleUnread, handleLogin), "FeedReader")
         webViewClient = object : WebViewClient() {
             // Best effort on a WebView too old for document-start scripts.
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
@@ -122,6 +124,7 @@ private class PageReaderBridge(
     private val handlePosts: (List<FeedPost>) -> Unit,
     private val handleComments: (List<PostComment>) -> Unit,
     private val handleNotifications: (List<FacebookNotification>) -> Unit,
+    private val handleUnread: (Int) -> Unit,
     private val handleLogin: () -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -142,6 +145,11 @@ private class PageReaderBridge(
     fun onNotifications(json: String) {
         val notifications = parseNotifications(json)
         mainHandler.post { handleNotifications(notifications) }
+    }
+
+    @JavascriptInterface
+    fun onUnread(count: Int) {
+        mainHandler.post { handleUnread(count) }
     }
 
     @JavascriptInterface

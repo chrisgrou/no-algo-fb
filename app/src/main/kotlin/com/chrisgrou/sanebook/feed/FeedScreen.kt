@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -175,7 +177,12 @@ fun FeedScreen(
                 onView = { feeds.view = it },
                 onLayout = sourcesViewModel::setLayout,
                 onSearch = onSearch,
-                onNotifications = onNotifications,
+                onNotifications = {
+                    // Facebook takes them for seen from here on, and so does the bell.
+                    controller.unread = 0
+                    onNotifications()
+                },
+                unread = controller.unread,
                 onSettings = onOpenSettings,
             )
         },
@@ -266,6 +273,7 @@ internal fun FeedTopBar(
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
     onSettings: () -> Unit,
+    unread: Int = 0,
 ) {
     TopAppBar(
         title = { ViewTitle(view, layout, onView, onLayout) },
@@ -274,7 +282,9 @@ internal fun FeedTopBar(
                 Icon(Icons.Outlined.Search, contentDescription = "Αναζήτηση")
             }
             IconButton(onClick = onNotifications) {
-                Icon(Icons.Outlined.Notifications, contentDescription = "Ειδοποιήσεις")
+                BadgedBox(badge = { if (unread > 0) Badge { Text(if (unread > 99) "99+" else "$unread") } }) {
+                    Icon(Icons.Outlined.Notifications, contentDescription = "Ειδοποιήσεις")
+                }
             }
             IconButton(onClick = onSettings) {
                 Icon(Icons.Outlined.Settings, contentDescription = "Ρυθμίσεις")

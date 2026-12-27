@@ -576,8 +576,68 @@
       return;
     }
     noteStories(root);
+    if (WANTED_PHOTO) notePhoto(root);
     collectComments(root);
   }
+
+  // A photo opened on its own, with its own comments. The names under "owner" and
+  // "message" are not from a capture; without them there is still the picture.
+  var WANTED_PHOTO = /\/photo(\.php)?\/?$/.test(String(WANTED.url || '').split('?')[0]) ? String(WANTED.id) : null;
+  var photo = { picture: null, author: null, authorPicture: null, authorUrl: null, text: '', time: null, sent: '' };
+
+  function notePhoto(root) {
+    each(root, function (key, value) {
+      if (!isObject(value) || String(value.id) !== WANTED_PHOTO) return false;
+      safely(function () {
+        var picture = pictureOf(value);
+        if (picture && (!photo.picture || picture.width > photo.picture.width)) photo.picture = picture;
+        var owner = isObject(value.owner) ? value.owner : null;
+        if (owner && owner.name) {
+          photo.author = photo.author || owner.name;
+          photo.authorPicture = photo.authorPicture || at(owner, 'profile_picture', 'uri');
+          photo.authorUrl = photo.authorUrl || profileOf(owner);
+        }
+        photo.text = photo.text || at(value, 'message', 'text') || '';
+        photo.time = photo.time || (typeof value.created_time === 'number' ? value.created_time : null);
+      });
+      return false;
+    });
+    if (!photo.picture) return;
+    var post = { id: WANTED_PHOTO, url: WANTED.url, author: photo.author || 'Φωτογραφία', authorPicture: photo.authorPicture,
+      authorUrl: photo.authorUrl, text: photo.text, textLinks: [], link: null, time: photo.time, comments: null, group: null,
+      media: [{ uri: photo.picture.uri, width: photo.picture.width, height: photo.picture.height, video: false, videoUrl: null }],
+      myReaction: null, reactionKnown: false, target: null };
+    var told = JSON.stringify(post);
+    if (told === photo.sent) return;
+    photo.sent = told;
+    window.FeedReader.onPosts(JSON.stringify([post]));
+  }
+
+  // How many notifications are new, as Facebook's own bell has it on the page of the feed.
+  // Not seen in a capture with any: the bell's name, else the "(3)" before the page's title.
+  var unread = -1;
+
+  function bells() {
+    return all(document, '[aria-label^="Notifications"], [aria-label^="Ειδοποιήσεις"], a[href*="/notifications"]').map(function (e) {
+      return (e.getAttribute('aria-label') || '') + '|' + buttonText(e).slice(0, 20);
+    });
+  }
+
+  function noteUnread() {
+    var found = null;
+    bells().forEach(function (bell) {
+      var number = /(?:^|\D)(\d{1,3})(?:\D|$)/.exec(bell);
+      if (number && found === null) found = Number(number[1]);
+    });
+    if (found === null) {
+      var title = /^\((\d{1,3})\+?\)/.exec(document.title);
+      found = title ? Number(title[1]) : 0;
+    }
+    if (found === unread) return;
+    unread = found;
+    window.FeedReader.onUnread(found);
+  }
+  if (READS_POSTS) setInterval(function () { safely(noteUnread); }, 3000);
 
   // ---- Notifications: from the data (names as in a capture), and as a fallback from the
   // page's links that carry a "notif_id".
@@ -758,7 +818,7 @@
       seenScripts.add(scripts[i]);
       var text = scripts[i].textContent || '';
       var worth = READS_NOTIFICATIONS ? /notif/i.test(text)
-        : text.indexOf('post_id') >= 0 || (!READS_POSTS && text.indexOf('"Comment"') >= 0);
+        : text.indexOf('post_id') >= 0 || (!READS_POSTS && (text.indexOf('"Comment"') >= 0 || text.indexOf(WANTED.id) >= 0));
       if (!worth) continue;
       stats.embedded++;
       ingest(text);
@@ -1662,6 +1722,8 @@
     diagnose: function () {
       return 'location: ' + location.origin + location.pathname + '\ntitle: ' + document.title +
         '\nstats: ' + JSON.stringify(stats) +
+        '\nbells: ' + JSON.stringify(bells()) + ' unread: ' + unread +
+        (!WANTED_PHOTO ? '' : '\nphoto: ' + JSON.stringify(photo).slice(0, 600)) +
         (!READS_NOTIFICATIONS ? '' : '\nshapes:\n' + Object.keys(notificationShapes).slice(0, 40).map(function (shape) {
           return notificationShapes[shape] + ' x ' + shape;
         }).join('\n') + '\nread: ' + Object.keys(notifications).map(function (id) {

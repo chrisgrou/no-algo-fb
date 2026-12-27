@@ -80,6 +80,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -134,16 +137,23 @@ fun PostScreen(
         controller.answer(comment)
         wantsBox = true
     }
-    // Opened for one comment, as from a notification: go there once it has come.
-    var marked by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(rows, controller.wantedComment) {
+    // Opened for one comment, as from a notification: it is the first under the post. Under
+    // a tall post it is brought up, with the end of the post still showing over it.
+    LaunchedEffect(controller) {
         val wanted = controller.wantedComment ?: return@LaunchedEffect
-        val index = rows.indexOfFirst { it.comment.id == wanted }
-        if (index < 0) return@LaunchedEffect
-        marked = wanted
-        controller.wantedComment = null
-        // After the post and the line with the order.
-        listState.animateScrollToItem(index + 2)
+        // The post may take longer to come than the comment, and pushes it down.
+        val index = snapshotFlow {
+            if (controller.post.body.author == null) -1 else controller.rows.indexOfFirst { it.comment.id == wanted }
+        }.first { it >= 0 }
+        // Pictures take their height at once, texts with the next frame.
+        delay(300)
+        val info = listState.layoutInfo
+        val height = info.viewportEndOffset - info.viewportStartOffset
+        val item = info.visibleItemsInfo.find { it.key == wanted }
+        if (item == null || item.offset + item.size > info.viewportEndOffset) {
+            // After the post and the line with the order.
+            listState.animateScrollToItem(index + 2, -(height * 0.45f).toInt())
+        }
     }
     val pull = rememberPullToRefreshState()
     fun refresh() {
@@ -302,7 +312,7 @@ fun PostScreen(
                             Modifier
                                 .alpha(if (leaving) 0.4f else 1f)
                                 .background(
-                                    if (row.comment.id == marked) {
+                                    if (row.comment.id == controller.wantedComment) {
                                         MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
                                     } else {
                                         Color.Transparent

@@ -62,6 +62,9 @@ class FeedController(context: Context, private val page: FeedPage) {
     var seenUntilSeconds by mutableStateOf(0L)
         private set
 
+    /** New notifications, by the bell on Facebook's page. */
+    var unread by mutableStateOf(0)
+
     // One per way of showing this page, so switching between them keeps both places.
     val filteredListState = LazyListState()
     val fullListState = LazyListState()
@@ -72,7 +75,12 @@ class FeedController(context: Context, private val page: FeedPage) {
     private var replaceOnNextBatch = false
     private var job: Job? = null
 
-    val webView = createPageReader(context, handlePosts = ::receive, handleLogin = ::loginNeeded)
+    val webView = createPageReader(
+        context,
+        handlePosts = ::receive,
+        handleUnread = { unread = it },
+        handleLogin = ::loginNeeded,
+    )
 
     /** Called when the screen appears; loads only the first time, or after a login. */
     fun onShown() {

@@ -30,6 +30,7 @@ private const val NUDGE_EVERY_MS = 3_000L
 private const val POLL_MS = 200L
 private const val SETTLE_MS = 1_000L
 private const val ORDER_ATTEMPTS = 6
+private const val WANTED_ATTEMPTS = 5
 private const val TOUCH_MS = 60L
 private const val SENT_SHOWS_MS = 7_500L
 private const val PROBE_MS = 2_500L
@@ -44,11 +45,11 @@ class CommentsController(
     context: Context,
     initialPost: FeedPost,
     initialSort: CommentSort = CommentSort.Top,
-    /** The comment the post was opened for, until it has been shown. */
-    wantedComment: String? = null,
+    /** The comment the post was opened for: it comes first, under the post. */
+    val wantedComment: String? = null,
+    /** The one it answers, if it is a reply. */
+    private val wantedThread: String? = null,
 ) {
-    var wantedComment by mutableStateOf(wantedComment)
-
 
     /** As the feed had it, then as its own page does. */
     var post by mutableStateOf(initialPost)
@@ -132,9 +133,25 @@ class CommentsController(
             if (arrived) {
                 status = FeedStatus.LoadingMore
                 applySort()
+                findWanted()
                 status = FeedStatus.Idle
             } else {
                 status = if (post.comments == 0) FeedStatus.NoMore else FeedStatus.Failed
+            }
+        }
+    }
+
+    /** Facebook puts it near the top of a page opened by its link, but not surely among
+     *  the first to come, and a reply stays folded under what it answers. */
+    private suspend fun findWanted() {
+        val wanted = wantedComment ?: return
+        repeat(WANTED_ATTEMPTS) {
+            if (wanted in comments) return
+            if (wantedThread != null && wantedThread != wanted && wantedThread in comments) {
+                webView.callReader("replies('$wantedThread')")
+                delay(NUDGE_EVERY_MS)
+            } else if (!requestMore()) {
+                return
             }
         }
     }
@@ -148,7 +165,7 @@ class CommentsController(
     fun changeSort(newSort: CommentSort) {
         if (sort == newSort) return
         sort = newSort
-        rows = arrange(ofPost(comments.values, post.id), sort)
+        rows = arrange(ofPost(comments.values, post.id), sort, wantedComment)
         scope.launch { if (listState.firstVisibleItemIndex > 1) listState.scrollToItem(1) }
         // Still on its first load: that applies the new sort itself when it gets there.
         if (comments.isEmpty()) return
@@ -291,7 +308,7 @@ class CommentsController(
             failedReplies = emptySet()
         }
         incoming.forEach { comments[it.id] = it }
-        rows = arrange(ofPost(comments.values, post.id), sort)
+        rows = arrange(ofPost(comments.values, post.id), sort, wantedComment)
         // Slow connection: they turned up after the wait had already given up.
         if (status == FeedStatus.Failed) status = FeedStatus.Idle
     }
@@ -301,7 +318,7 @@ class CommentsController(
         if (post.body.author == null) {
             val found = incoming.firstOrNull() ?: return
             post = found.copy(url = found.url ?: post.url)
-            rows = arrange(ofPost(comments.values, post.id), sort)
+            rows = arrange(ofPost(comments.values, post.id), sort, wantedComment)
             return
         }
         val fresh = incoming.find { it.id == post.id } ?: return
@@ -346,7 +363,7 @@ class CommentsController(
     fun showEdited(id: String, text: String) {
         val old = comments[id] ?: return
         comments[id] = old.copy(body = old.body.copy(text = text, textLinks = emptyList()))
-        rows = arrange(ofPost(comments.values, post.id), sort)
+        rows = arrange(ofPost(comments.values, post.id), sort, wantedComment)
     }
 
     /**
@@ -373,7 +390,7 @@ class CommentsController(
             gone.forEach { comments.remove(it) }
             gone = comments.values.filter { it.parentId in gone }.mapTo(HashSet()) { it.id }
         }
-        rows = arrange(ofPost(comments.values, post.id), sort)
+        rows = arrange(ofPost(comments.values, post.id), sort, wantedComment)
         post = post.copy(comments = post.comments?.let { (it - (before - comments.size)).coerceAtLeast(0) })
     }
 

@@ -121,9 +121,14 @@ class NotificationsController(context: Context) {
 }
 
 /** A post known only by its address, and the comment in it that was meant. */
-data class PostAddress(val post: FeedPost, val commentId: String?)
+data class PostAddress(
+    val post: FeedPost,
+    val commentId: String?,
+    /** The top-level comment, when [commentId] is a reply under it. */
+    val threadId: String?,
+)
 
-/** Null for what isn't a plain post: reels, photos, profiles and the rest open as pages. */
+/** Null for what isn't a post or a photo: reels, profiles and the rest open as pages. */
 fun postAt(url: String): PostAddress? {
     val uri = Uri.parse(url)
     val path = uri.pathSegments
@@ -133,6 +138,8 @@ fun postAt(url: String): PostAddress? {
     val key = when {
         inGroup != null -> inGroup
         at >= 0 && at < path.lastIndex -> path.last()
+        // A photo has comments of its own, apart from its post's.
+        path.lastOrNull() == "photo" || path.lastOrNull() == "photo.php" -> uri.getQueryParameter("fbid")
         path.lastOrNull() == "permalink.php" || path.lastOrNull() == "story.php" -> uri.getQueryParameter("story_fbid")
         else -> null
     } ?: return null
@@ -149,7 +156,9 @@ fun postAt(url: String): PostAddress? {
         comments = null,
         shared = null,
     )
-    return PostAddress(post, numberOf(uri.getQueryParameter("reply_comment_id") ?: uri.getQueryParameter("comment_id")))
+    val thread = numberOf(uri.getQueryParameter("comment_id"))
+    val reply = numberOf(uri.getQueryParameter("reply_comment_id"))
+    return PostAddress(post, reply ?: thread, thread)
 }
 
 private fun groupPostUrl(uri: Uri, group: String, post: String): String {
