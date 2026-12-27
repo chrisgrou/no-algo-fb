@@ -282,7 +282,16 @@ internal fun FeedTopBar(
                 Icon(Icons.Outlined.Search, contentDescription = "Αναζήτηση")
             }
             IconButton(onClick = onNotifications) {
-                BadgedBox(badge = { if (unread > 0) Badge { Text(if (unread > 99) "99+" else "$unread") } }) {
+                BadgedBox(
+                    badge = {
+                        if (unread > 0) {
+                            Badge(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ) { Text(if (unread > 99) "99+" else "$unread") }
+                        }
+                    },
+                ) {
                     Icon(Icons.Outlined.Notifications, contentDescription = "Ειδοποιήσεις")
                 }
             }
