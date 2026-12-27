@@ -405,7 +405,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         peek?.let { post ->
             key(post) {
-                Peek(onDismiss = { if (post.comments.draft.isBlank() && post.comments.attachment == null) closePeek() }) { PostView(post, popup = true) }
+                Peek(onDismiss = { if (!post.comments.hasDraft && post.comments.attachment == null) closePeek() }) { PostView(post, popup = true) }
             }
         }
       }

@@ -109,7 +109,7 @@ class Interactions(private val context: Context) {
                     // The text wasn't part of it.
                     controller.attachment = null
                     controller.expectSent("", before) { refresh(controller) }
-                    if (controller.draft.isBlank()) controller.answer(null)
+                    if (!controller.hasDraft) controller.answer(null)
                 } else {
                     controller.sendError = explain(result)
                     if (controller in sessions) tell(result)
@@ -209,6 +209,7 @@ class Interactions(private val context: Context) {
         "failed:picker" -> "Δεν άνοιξαν οι αντιδράσεις στη σελίδα."
         "failed:typing" -> "Το κείμενο δεν γράφτηκε στη σελίδα."
         "failed:mention" -> "Το Facebook δεν πρότεινε αυτό το άτομο για @, οπότε δεν στάλθηκε τίποτα. Αν αλλάξεις ένα γράμμα στο όνομα, στέλνεται ως απλό κείμενο."
+        "failed:tag" -> "Το όνομα δεν έμεινε ως tag στη σελίδα και θα φαινόταν σαν απλό κείμενο, οπότε δεν στάλθηκε τίποτα."
         "failed:photo" -> "Η φωτογραφία δεν ανέβηκε, οπότε δεν στάλθηκε τίποτα."
         "failed:nophoto" -> "Εδώ δεν γίνονται δεκτές φωτογραφίες, δεν στάλθηκε τίποτα."
         "failed:unreadable" -> "Η φωτογραφία δεν διαβάστηκε από το κινητό."

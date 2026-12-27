@@ -1448,7 +1448,7 @@
   // A comment just sent isn't in what the page downloads, or not in a form known here. It is
   // on the page though: an article with the menu of one's own, a link that carries its
   // number, and its text.
-  function announce(text, parent) {
+  function announce(text, parent, names) {
     waitFor(function () {
       return all(document, '[role="article"]').map(function (article) {
         var anchors = all(article, 'a[href*="comment_id="]').filter(function (a) { return a.closest('[role="article"]') === article; });
@@ -1460,11 +1460,18 @@
       var image = found.article.querySelector('image');
       var named = /^(?:comment|reply) by (.+?)(?: to .+)? (?:a few|about|just|an?|\d+)\b/i.exec(found.article.getAttribute('aria-label') || '');
       note('shows the new one ' + found.key);
+      var links = [];
+      (names || []).forEach(function (name) {
+        var anchor = all(found.article, 'a[href]').filter(function (a) { return a.textContent.trim() === name; }).pop();
+        var at = text.indexOf(name);
+        note('tag "' + name + '" is a link: ' + !!anchor);
+        if (anchor) links.push({ start: at, end: at + name.length, url: anchor.href.split('?__')[0].split('&__')[0], kind: 'User' });
+      });
       sentComments[found.key] = {
         id: found.key, mine: true, post: String(WANTED.id), parent: parent || null,
         author: (viewer && viewer.name) || (named && named[1]) || null, authorUrl: null,
         authorPicture: (viewer && viewer.picture) || (image && (image.getAttribute('xlink:href') || image.getAttribute('href'))) || null,
-        text: text, textLinks: [], media: [], link: null, time: Math.floor(Date.now() / 1000), myReaction: null, replies: null,
+        text: text, textLinks: links, media: [], link: null, time: Math.floor(Date.now() / 1000), myReaction: null, replies: null,
       };
       pendingComments.push(found.key);
       flushComments();
@@ -1630,6 +1637,18 @@
     }, stop);
   }
 
+  // A tag that text got into is only text to Facebook, and the editor joins the two in one
+  // piece. The user's old comments came out like that, without the space after the name too.
+  function stillTag(box, name, plain) {
+    var walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      var piece = walker.currentNode.data;
+      if (piece.indexOf(name) >= 0 && squeezed(piece) !== squeezed(name)) return false;
+    }
+    var spaced = function (text) { return new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + '\\s').test(text); };
+    return !spaced(plain) || spaced(box.textContent);
+  }
+
   // [parts]: pieces of text and mentions, in order.
   function type(box, parts, parent, withPhoto) {
     var plain = parts.map(function (part) { return part.mention || part.text; }).join('');
@@ -1637,14 +1656,17 @@
       safely(function () { empty(box); });
       action = 'failed:' + why;
     };
+    var names = parts.filter(function (part) { return part.mention; }).map(function (part) { return part.mention; });
     var finish = function () {
-      confirm('comment', function () { send(box); }, 15000, null, withPhoto ? null : function () { announce(plain, parent); });
+      var broken = names.filter(function (name) { return !stillTag(box, name, plain); });
+      if (broken.length) {
+        note('no longer a tag: "' + broken[0] + '" in "' + box.textContent.slice(0, 80) + '" ' + anatomy(box).slice(0, 300));
+        giveUp('tag');
+        return;
+      }
+      confirm('comment', function () { send(box); }, 15000, null, withPhoto ? null : function () { announce(plain, parent, names); });
     };
-    // Facebook may open the box for an answer with the name of who is answered already in it.
-    var there = squeezed(box.textContent);
-    if (there) note('the box had "' + box.textContent.slice(0, 60) + '"');
-    if (parts[0] && parts[0].mention && there === squeezed(parts[0].mention)) parts = parts.slice(1);
-    (function next(index) {
+    var next = function (index) {
       var part = parts[index];
       if (!part) {
         if (withPhoto) attach(box, finish, giveUp); else finish();
@@ -1655,7 +1677,19 @@
       // A picked name may bring its own space.
       var text = /\s$/.test(box.textContent) ? part.text.replace(/^ /, '') : part.text;
       if (!text) go(); else insert(box, text, go, function () { giveUp('typing'); });
-    })(0);
+    };
+    // Facebook opens the box for some answers with the name of who is answered already in it,
+    // as a tag. Kept when it is wanted; otherwise only what the user sees is to be sent.
+    var there = squeezed(box.textContent);
+    if (there) note('the box had "' + box.textContent.slice(0, 60) + '" ' + anatomy(box).slice(0, 300));
+    if (!there) { next(0); return; }
+    if (parts[0] && parts[0].mention && there === squeezed(parts[0].mention)) { next(1); return; }
+    empty(box);
+    setTimeout(function () {
+      safely(function () {
+        if (squeezed(box.textContent)) { note('it would not go'); giveUp('typing'); } else next(0);
+      });
+    }, 700);
   }
 
   // ---- GIFs: Facebook's own picker, a dialog "Choose a GIF" with a field to search in and

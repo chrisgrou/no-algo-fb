@@ -510,8 +510,18 @@ class CommentsController(
 
     fun answer(comment: PostComment?) {
         stopEditing()
+        if (!hasDraft) typed("")
         replyTo = comment
+        // As Facebook does in a thread, where it isn't clear otherwise who is meant.
+        if (comment?.parentId == null || comment.mine || draft.isNotBlank()) return
+        val body = comment.body
+        if (body.author == null || body.authorUrl == null) return
+        mentions = listOf(Mention(body.author, body.author, "", near = true, picture = body.authorPicture))
+        draft = body.author + " "
     }
+
+    /** Something was written besides the name an answer starts with. */
+    val hasDraft: Boolean get() = draft.isNotBlank() && draft.trim() != mentions.singleOrNull()?.name
 
     fun startEditing(comment: PostComment) {
         stopEditing()
