@@ -1,6 +1,8 @@
 package com.chrisgrou.fbfeedwrapper.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,10 +25,13 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -53,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -87,10 +93,45 @@ fun AllowedSourcesScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
+    val context = LocalContext.current
+    var menuOpen by remember { mutableStateOf(false) }
+
     BackHandler(onBack = onBack)
 
     val sorted = remember(allowedPages) { allowedPages.sortedBy { it.lowercase() } }
     val visible = if (query.isBlank()) sorted else sorted.filter { it.contains(query, ignoreCase = true) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = SourceListFile.write(context, uri, sorted)
+                snackbarHostState.showSnackbar(
+                    if (result.isSuccess) "Αποθηκεύτηκαν ${sorted.size} πηγές" else "Η εξαγωγή απέτυχε",
+                )
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val names = SourceListFile.read(context, uri).getOrNull()
+                val message = if (names == null) {
+                    "Το αρχείο δεν είναι λίστα πηγών του SaneBook"
+                } else {
+                    // Adds to the list, never replaces it: importing an old file must
+                    // not be able to lose entries added since.
+                    val added = names.filter { it !in allowedPages }
+                    settingsViewModel.addPages(added)
+                    "Προστέθηκαν ${added.size} πηγές, ${names.size - added.size} υπήρχαν ήδη"
+                }
+                snackbarHostState.showSnackbar(message)
+            }
+        }
+    }
 
     fun addTyped() {
         if (newName.isNotBlank()) {
@@ -106,6 +147,31 @@ fun AllowedSourcesScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Filled.ArrowBack, contentDescription = "Πίσω")
+                    }
+                },
+                actions = {
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Περισσότερα")
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Εξαγωγή λίστας σε αρχείο") },
+                                enabled = sorted.isNotEmpty(),
+                                onClick = {
+                                    menuOpen = false
+                                    exportLauncher.launch(SOURCE_LIST_FILE_NAME)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Εισαγωγή λίστας από αρχείο") },
+                                onClick = {
+                                    menuOpen = false
+                                    // Any type: file managers disagree on what a .json is.
+                                    importLauncher.launch(arrayOf("*/*"))
+                                },
+                            )
+                        }
                     }
                 },
             )

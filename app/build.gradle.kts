@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// ./gradlew assembleDebug -Pstable builds the fallback copy: its own application id, so
+// it installs next to the regular app (separate login and settings) and no regular
+// update can replace or break it.
+val stable = project.hasProperty("stable")
+
 android {
     namespace = "com.chrisgrou.fbfeedwrapper"
     compileSdk = 34
@@ -16,6 +21,8 @@ android {
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionName = "0.1.0"
         buildConfigField("String", "GITHUB_REPO", "\"chrisgrou/no-algo-fb\"")
+        buildConfigField("boolean", "STABLE", stable.toString())
+        manifestPlaceholders["appLabel"] = if (stable) "SaneBook Stable" else "@string/app_name"
     }
 
     signingConfigs {
@@ -38,6 +45,7 @@ android {
             isMinifyEnabled = false
         }
         debug {
+            if (stable) applicationIdSuffix = ".stable"
             signingConfig = signingConfigs.getByName("debug")
         }
     }

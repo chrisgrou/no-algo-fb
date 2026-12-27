@@ -62,3 +62,25 @@ jobs:
             --notes "$notes" \
             --prerelease \
             --target "${{ github.sha }}"
+
+      # Permanent fallback copy, installed next to the regular app. Built only when the
+      # tag named in .github/stable-release doesn't exist yet: to mark a newer build as
+      # stable, change that name. Existing stable releases are never replaced.
+      - name: Publish stable release if new
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(tr -d '[:space:]' < .github/stable-release)
+          if gh release view "$tag" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "$tag already published"
+            exit 0
+          fi
+          ./gradlew assembleDebug -Pstable --stacktrace
+          cp "$(ls app/build/outputs/apk/debug/*.apk | head -n1)" "sanebook-${tag}.apk"
+          gh release create "$tag" "sanebook-${tag}.apk" \
+            -R "${{ github.repository }}" \
+            --title "SaneBook Stable (${tag})" \
+            --notes "Fallback copy of build #${GITHUB_RUN_NUMBER}. Installs next to the regular app." \
+            --latest=false \
+            --target "${{ github.sha }}"

@@ -53,6 +53,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.chrisgrou.fbfeedwrapper.BuildConfig
 import com.chrisgrou.fbfeedwrapper.update.UpdateDialogHost
 import com.chrisgrou.fbfeedwrapper.update.UpdateState
 import com.chrisgrou.fbfeedwrapper.update.UpdateViewModel
@@ -110,16 +111,20 @@ fun SettingsScreen(
                     trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenDebug),
                 )
-                ListItem(
-                    headlineContent = { Text("Έλεγχος για ενημερώσεις") },
-                    supportingContent = {
-                        Text(if (updateState is UpdateState.Checking) "Έλεγχος..." else "Έλεγχος για νεότερη έκδοση στο GitHub")
-                    },
-                    leadingContent = { Icon(Icons.Filled.SystemUpdate, contentDescription = null) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = updateViewModel::checkForUpdate),
-                )
+                // The stable copy exists to stay as it is; an update offered there would
+                // only install over the regular app instead.
+                if (!BuildConfig.STABLE) {
+                    ListItem(
+                        headlineContent = { Text("Έλεγχος για ενημερώσεις") },
+                        supportingContent = {
+                            Text(if (updateState is UpdateState.Checking) "Έλεγχος..." else "Έλεγχος για νεότερη έκδοση στο GitHub")
+                        },
+                        leadingContent = { Icon(Icons.Filled.SystemUpdate, contentDescription = null) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = updateViewModel::checkForUpdate),
+                    )
+                }
             }
         }
     }
