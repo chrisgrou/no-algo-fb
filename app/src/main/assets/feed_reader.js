@@ -21,7 +21,8 @@
   if (window.__ffwFeed) return;
 
   var READS_NOTIFICATIONS = window.__ffwReads === 'notifications';
-  var READS_POSTS = window.__ffwReads !== 'comments' && !READS_NOTIFICATIONS;
+  var SURVEYS = window.__ffwReads === 'survey';
+  var READS_POSTS = window.__ffwReads !== 'comments' && !READS_NOTIFICATIONS && !SURVEYS;
   var MAX_NODES = 60000;
   var sizes = {};
   var pending = {};
@@ -567,6 +568,10 @@
   }
 
   function read(root) {
+    if (SURVEYS) {
+      surveyRoot(root);
+      return;
+    }
     if (READS_NOTIFICATIONS) {
       collectNotifications(root);
       return;
@@ -817,8 +822,8 @@
       if (seenScripts.has(scripts[i])) continue;
       seenScripts.add(scripts[i]);
       var text = scripts[i].textContent || '';
-      var worth = READS_NOTIFICATIONS ? /notif/i.test(text)
-        : text.indexOf('post_id') >= 0 || (!READS_POSTS && (text.indexOf('"Comment"') >= 0 || text.indexOf(WANTED.id) >= 0));
+      var worth = SURVEYS || (READS_NOTIFICATIONS ? /notif/i.test(text)
+        : text.indexOf('post_id') >= 0 || (!READS_POSTS && (text.indexOf('"Comment"') >= 0 || text.indexOf(WANTED.id) >= 0)));
       if (!worth) continue;
       stats.embedded++;
       ingest(text);
@@ -838,14 +843,14 @@
   // shortened and anything resembling a token, tracking blob or signed URL removed.
   var SECRET_KEY = /track|token|encrypt|cursor|dtsg|session|signature|hash|client_id|payload|ft_ent|serialized/i;
 
-  function skeleton(root) {
+  function skeleton(root, most) {
     var lines = [];
     (function visit(node, path, depth) {
       if (depth > 22) return;
       var isArray = Array.isArray(node);
       var keys = Object.keys(node);
       if (isArray) keys = keys.slice(0, 2);
-      for (var i = 0; i < keys.length && lines.length < 900; i++) {
+      for (var i = 0; i < keys.length && lines.length < (most || 900); i++) {
         var value = node[keys[i]];
         var here = path + (isArray ? '[' + keys[i] + ']' : '.' + keys[i]);
         if (value === null || /^__(module|is[A-Z])/.test(keys[i]) || keys[i] === 'ghl_label') continue;
@@ -1611,7 +1616,110 @@
       '\nafter hovering like: ' + JSON.stringify(probed);
   }
 
+  // ---- Writes down what pages not read yet look like, so that reading them is built on
+  // that and not on guesses. Types into a comment box and opens its pickers; sends nothing.
+  var kinds = {};
+  var kindSamples = {};
+  var surveyed = [];
+  var TELLING = /search|serp|^(Group|Page|User|Video|Photo|Story)$|reel|playable|mention|typeahead|gif|sticker|short/i;
+
+  function surveyRoot(root) {
+    each(root, function (key, value) {
+      var kind = isObject(value) && value.__typename;
+      if (typeof kind !== 'string') return false;
+      kinds[kind] = (kinds[kind] || 0) + 1;
+      if (TELLING.test(kind)) {
+        var kept = kindSamples[kind] = kindSamples[kind] || [];
+        // The two fullest of each kind.
+        var size = Object.keys(value).length;
+        kept.push({ size: size, node: value });
+        kept.sort(function (a, b) { return b.size - a.size; });
+        kept.length = Math.min(kept.length, 2);
+      }
+      return false;
+    });
+  }
+
+  function describe(element) {
+    var box = element.getBoundingClientRect();
+    return element.tagName + '/' + (element.getAttribute('role') || '') + ' "' +
+      String(element.getAttribute('aria-label') || element.getAttribute('placeholder') || buttonText(element)).slice(0, 50) + '"' +
+      (box.width ? ' at ' + Math.round(box.left) + ',' + Math.round(box.top) + ' ' + Math.round(box.width) + 'x' + Math.round(box.height) : ' hidden');
+  }
+
+  // What is on the page after [act] that wasn't before.
+  function surveyChange(name, act, after) {
+    var before = new Set(all(document, '*'));
+    safely(act);
+    setTimeout(function () {
+      safely(function () {
+        var fresh = all(document, '*').filter(function (e) { return !before.has(e); });
+        surveyed.push('--- ' + name + ': ' + fresh.length + ' new, ' + fresh.filter(function (e) { return /^(IMG|VIDEO)$/.test(e.tagName); }).length + ' pictures');
+        fresh.filter(function (e) {
+          return e.getAttribute('role') || e.getAttribute('aria-label') || /^(INPUT|IMG|VIDEO)$/.test(e.tagName);
+        }).slice(0, 60).forEach(function (e) { surveyed.push(describe(e)); });
+        var first = fresh.filter(function (e) { return /^(option|gridcell|button|img)$/.test(e.getAttribute('role') || ''); })[0];
+        if (first) surveyed.push('first: ' + anatomy(first));
+      });
+      safely(after || function () {});
+    }, 4500);
+  }
+
+  function surveyBox() {
+    var root = scope();
+    return boxes().filter(function (box) {
+      return (root === document || root.contains(box)) && COMMENT_BOX.test(boxLabel(box)) && !REPLY_BOX.test(boxLabel(box));
+    })[0];
+  }
+
+  function pressEscape() {
+    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown',
+      { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true }));
+  }
+
   window.__ffwFeed = {
+    survey: function () {
+      return 'location: ' + location.pathname + '\nstats: ' + JSON.stringify(stats) +
+        '\nkinds: ' + Object.keys(kinds).sort().map(function (k) { return k + ' ' + kinds[k]; }).join(', ') +
+        '\npage: ' + pageShape() + '\n' + surveyed.join('\n') +
+        Object.keys(kindSamples).slice(0, 14).map(function (kind) {
+          return kindSamples[kind].map(function (kept) { return '\n\n== ' + kind + '\n' + skeleton(kept.node, 130); }).join('');
+        }).join('');
+    },
+    surveyFiles: function () {
+      surveyed.push('--- file inputs');
+      all(document, 'input[type="file"]').forEach(function (input) {
+        var form = input.closest('form');
+        surveyed.push('accept ' + input.accept + (input.multiple ? ' multiple' : '') + (scope().contains(input) ? ' in the post' : ' elsewhere') +
+          ' beside: ' + (form ? all(form, '[role]').map(labelOf).join(' | ').slice(0, 200) : 'no form'));
+      });
+      return 'ok';
+    },
+    surveyMention: function () {
+      var box = surveyBox();
+      if (!box) { surveyed.push('no box to write in'); return 'no box'; }
+      surveyChange('after typing @Oly', function () {
+        box.focus();
+        var data = new DataTransfer();
+        data.setData('text/plain', '@Oly');
+        box.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+        setTimeout(function () {
+          if (!box.textContent) document.execCommand('insertText', false, '@Oly');
+        }, 500);
+      }, function () {
+        surveyed.push('box holds "' + box.textContent + '" ' + box.innerHTML.replace(/class="[^"]*"/g, '').slice(0, 300));
+        pressEscape();
+        window.getSelection().selectAllChildren(box);
+        setTimeout(function () { document.execCommand('delete'); }, 200);
+      });
+      return 'ok';
+    },
+    surveyGif: function () {
+      var button = all(scope(), '[role="button"]').filter(function (b) { return shown(b) && /^comment with a gif$/i.test(labelOf(b)); }).pop();
+      if (!button) { surveyed.push('no GIF button'); return 'no button'; }
+      surveyChange('after the GIF button', function () { press(button); }, pressEscape);
+      return 'ok';
+    },
     // Rests the pointer on the first "Like" to see what appears. Presses nothing.
     probe: function () {
       var like = reactButton(null);

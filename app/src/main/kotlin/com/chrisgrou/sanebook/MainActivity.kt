@@ -60,6 +60,7 @@ import com.chrisgrou.sanebook.feed.PostScreen
 import com.chrisgrou.sanebook.feed.PostSource
 import com.chrisgrou.sanebook.feed.SearchScreen
 import com.chrisgrou.sanebook.feed.SourceScreen
+import com.chrisgrou.sanebook.feed.Survey
 import com.chrisgrou.sanebook.feed.VideoPlayer
 import com.chrisgrou.sanebook.feed.postAt
 import com.chrisgrou.sanebook.settings.SettingsScreen
@@ -177,6 +178,17 @@ private fun App(sourcesViewModel: SourcesViewModel) {
         Screen.Post(CommentsController(context, post, sourcesViewModel.commentSort.value), interactions, compose)
     }
 
+    var survey by remember { mutableStateOf<Survey?>(null) }
+
+    fun startSurvey() {
+        if (survey != null) return
+        survey = Survey(context, feeds.loadedPosts()) { report ->
+            survey?.destroy()
+            survey = null
+            shareTextFile(context, "sanebook_survey", report)
+        }
+    }
+
     // Made the first time the bell is pressed.
     var notifications by remember { mutableStateOf<NotificationsController?>(null) }
     var showNotifications by remember { mutableStateOf(false) }
@@ -204,6 +216,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
             feeds.destroy()
             interactions.destroy()
             notifications?.destroy()
+            survey?.destroy()
         }
     }
     // Facebook's pages keep polling otherwise, for nobody, on the user's battery.
@@ -277,6 +290,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
       Box(Modifier.fillMaxSize()) {
         // Behind whatever is on screen: pages busy reacting or commenting.
         interactions.sessions.forEach { HiddenPage(it.webView, loading = true) }
+        survey?.let { HiddenPage(it.webView, loading = true) }
         notifications?.let { HiddenPage(it.webView, loading = showNotifications) }
             when (val current = stack.last()) {
                 Screen.Login -> LoginScreen(onDone = { startAt(Screen.Feed) })
@@ -355,6 +369,8 @@ private fun App(sourcesViewModel: SourcesViewModel) {
                     updateViewModel = updateViewModel,
                     onBack = { back(current) },
                     onOpenSources = { open(current) { Screen.Sources } },
+                    surveyProgress = survey?.progress,
+                    onSurvey = ::startSurvey,
                     onSendDiagnostics = {
                         feeds.diagnose { shareTextFile(context, "sanebook_next", it + failureOf(interactions)) }
                     },

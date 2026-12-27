@@ -157,7 +157,7 @@ class ScreenshotTest {
     fun settings() = shoot("settings") {
         SettingsContent(
             42, ThemeChoice.System, FeedLayout.Large, CommentSort.Top, false, false, "Έκδοση 130",
-            {}, {}, {}, {}, {}, {}, {}, {}, {},
+            {}, {}, {}, {}, {}, {}, {}, {}, {}, null, {},
         )
     }
 

@@ -48,6 +48,9 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenSources: () -> Unit,
     onSendDiagnostics: () -> Unit,
+    /** Null when none is under way. */
+    surveyProgress: String?,
+    onSurvey: () -> Unit,
 ) {
     val sources by sourcesViewModel.sources.collectAsState()
     val theme by sourcesViewModel.theme.collectAsState()
@@ -76,6 +79,8 @@ fun SettingsScreen(
         onOpenSources = onOpenSources,
         onCheckUpdate = updateViewModel::checkForUpdate,
         onSendDiagnostics = onSendDiagnostics,
+        surveyProgress = surveyProgress,
+        onSurvey = onSurvey,
     )
 
     UpdateDialogHost(updateViewModel)
@@ -100,6 +105,9 @@ internal fun SettingsContent(
     onOpenSources: () -> Unit,
     onCheckUpdate: () -> Unit,
     onSendDiagnostics: () -> Unit,
+    /** Null when none is under way. */
+    surveyProgress: String?,
+    onSurvey: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -147,6 +155,13 @@ internal fun SettingsContent(
                 Link("Έλεγχος για ενημέρωση", version, onCheckUpdate)
                 Line()
                 Link("Αποστολή διαγνωστικών", "Όταν κάτι δεν δουλεύει. Περιέχει ονόματα και αποσπάσματα", onSendDiagnostics)
+                Line()
+                Link(
+                    "Συλλογή στοιχείων",
+                    surveyProgress?.let { "Μην κλείσεις την εφαρμογή: $it" }
+                        ?: "Για αναζήτηση, reels, φωτογραφία, GIF και @. Δεν στέλνει τίποτα στο Facebook",
+                    onSurvey,
+                )
             }
         }
     }

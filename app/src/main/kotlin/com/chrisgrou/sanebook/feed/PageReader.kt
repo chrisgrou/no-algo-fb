@@ -43,9 +43,12 @@ fun createPageReader(
     handleNotifications: ((List<FacebookNotification>) -> Unit)? = null,
     /** Told how many notifications are new, by the pages of posts. */
     handleUnread: (Int) -> Unit = {},
+    /** Only looks at what pages are made of; see [Survey]. */
+    survey: Boolean = false,
     handleLogin: () -> Unit,
 ): WebView {
     val reads = when {
+        survey -> "survey"
         handleNotifications != null -> "notifications"
         handleComments != null -> "comments"
         else -> "posts"
