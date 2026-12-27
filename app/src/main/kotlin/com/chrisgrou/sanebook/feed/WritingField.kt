@@ -79,7 +79,7 @@ fun WritingField(
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                     override fun afterTextChanged(s: Editable?) = changed(s?.toString().orEmpty())
                 })
-                onCaret = { moved(it) }
+                this.onCaret = { moved(it) }
                 field = this
             }
         },
