@@ -585,7 +585,8 @@
   function isGraphql(url) { return /\/api\/graphql/.test(String(url)); }
 
   // Facebook's answers to the requests that react and comment, counted by kind.
-  var answers = { react: { ok: 0, failed: 0 }, comment: { ok: 0, failed: 0 }, edit: { ok: 0, failed: 0 } };
+  var answers = { react: { ok: 0, failed: 0 }, comment: { ok: 0, failed: 0 }, edit: { ok: 0, failed: 0 },
+    remove: { ok: 0, failed: 0 } };
 
   var mutations = [];
   var sent = 0;
@@ -605,6 +606,7 @@
       var chosen = /feedback_reaction_id\W+(\d+)/.exec(String(variables));
       note('sends ' + name + (chosen ? ' ' + chosen[1] : ''));
     });
+    if (/Comment/.test(name) && /Delete/.test(name)) return 'remove';
     if (/Comment/.test(name) && /Edit|Update/.test(name)) return 'edit';
     if (/FeedbackReact/.test(name)) { sent++; return 'react'; }
     return /CreateComment|CommentCreate/.test(name) ? 'comment' : null;
@@ -1241,12 +1243,57 @@
     }, function () { action = 'failed:button'; }, lookFor(key));
   }
 
+  // The button "Edit, delete or report this" that only one's own comment has.
+  function ownMenu(key) {
+    var article = articleOf(key);
+    return article && all(article, '[role="button"]').filter(function (button) {
+      return button.closest('[role="article"]') === article && /^(edit, delete|επεξεργασία, διαγραφή)/i.test(button.getAttribute('aria-label') || '');
+    })[0];
+  }
+
+  // Deleting one's own comment: its own menu's "Delete", then "Delete" in the one dialog
+  // that opens to ask. Those two names are not from a capture; anything else stops it.
+  function remove(key) {
+    note('remove ' + key);
+    var DELETE = /^(delete|διαγραφή)$/i;
+    var stop = function (why) {
+      safely(function () {
+        note('sees: ' + all(document, '[role="menuitem"], [role="dialog"] [role="button"]').filter(shown).map(labelOf).slice(0, 30).join(' | '));
+        (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
+      });
+      action = 'failed:' + why;
+    };
+    waitFor(function () { return ownMenu(key); }, 12000, function (menu) {
+      press(menu);
+      waitFor(function () {
+        var items = all(document, '[role="menuitem"]').filter(function (item) { return shown(item) && DELETE.test(labelOf(item)); });
+        return items.length === 1 ? items[0] : null;
+      }, 6000, function (item) {
+        var before = new Set(all(document, '[role="dialog"], [role="alertdialog"]'));
+        press(item);
+        waitFor(function () {
+          var asked = all(document, '[role="dialog"], [role="alertdialog"]').filter(function (dialog) {
+            return !before.has(dialog) && shown(dialog);
+          });
+          var sure = new Set();
+          asked.forEach(function (dialog) {
+            all(dialog, '[role="button"]').forEach(function (button) {
+              if (shown(button) && DELETE.test(labelOf(button))) sure.add(button);
+            });
+          });
+          return sure.size === 1 ? Array.from(sure)[0] : null;
+        }, 6000, function (button) {
+          confirm('remove', function () { press(button); }, 15000, function () { return !articleOf(key); });
+        }, function () { stop('dialog'); });
+      }, function () { stop('menu'); });
+    }, function () { action = 'failed:button'; }, lookFor(key));
+  }
+
   // Changing one's own comment. The names of the menu's entry and of the box are not from a
   // capture, so each step checks what it has got: the box must hold the comment's present
-  // text, and exactly the new one before it is saved. Nothing but "Edit" is ever chosen.
+  // text, and exactly the new one before it is saved. Only "Edit" is chosen here.
   function edit(key, was, text) {
     note('edit ' + key);
-    var article = null;
     var box = null;
     var giveUp = function (why) {
       safely(function () {
@@ -1255,12 +1302,7 @@
       });
       action = 'failed:' + why;
     };
-    waitFor(function () {
-      article = articleOf(key);
-      return article && all(article, '[role="button"]').filter(function (button) {
-        return button.closest('[role="article"]') === article && /^(edit, delete|επεξεργασία, διαγραφή)/i.test(button.getAttribute('aria-label') || '');
-      })[0];
-    }, 12000, function (menu) {
+    waitFor(function () { return ownMenu(key); }, 12000, function (menu) {
       var boxesBefore = new Set(boxes());
       press(menu);
       waitFor(function () {
@@ -1363,6 +1405,12 @@
       if (action === 'working') return 'busy';
       action = 'working';
       safely(function () { write(key, text); });
+      return 'started';
+    },
+    remove: function (key) {
+      if (action === 'working') return 'busy';
+      action = 'working';
+      safely(function () { remove(key); });
       return 'started';
     },
     edit: function (key, was, text) {

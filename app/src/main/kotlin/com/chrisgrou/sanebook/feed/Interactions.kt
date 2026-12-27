@@ -42,6 +42,10 @@ class Interactions(private val context: Context) {
     /** What the page looked like the last few times something failed, for the diagnostics. */
     val failures = ArrayDeque<String>()
 
+    /** Comments on their way out, shown faded. */
+    var deleting by mutableStateOf<Set<String>>(emptySet())
+        private set
+
     private var running = 0
     private var onIdle: (() -> Unit)? = null
     private val reactions = mutableStateMapOf<String, Int>()
@@ -102,6 +106,16 @@ class Interactions(private val context: Context) {
         }
     }
 
+    /** Deletes one of the user's own comments; it goes from the list once Facebook has done it. */
+    fun delete(controller: CommentsController, comment: PostComment) {
+        if (comment.id in deleting) return
+        deleting += comment.id
+        run(controller, "remove(${JSONObject.quote(comment.id)})", temporary = false) { result ->
+            deleting -= comment.id
+            if (result == "done") controller.showDeleted(comment.id) else tell(result)
+        }
+    }
+
     /** Loads a post's page anew; what it says then counts, not what was pressed here. */
     fun refresh(controller: CommentsController) {
         if (controller.pending > 0) return
@@ -159,7 +173,7 @@ class Interactions(private val context: Context) {
         "unconfirmed" -> "Δεν ήρθε επιβεβαίωση. Έλεγξε στο Facebook πριν ξαναδοκιμάσεις."
         "failed:button", "failed:box" ->
             "Δεν βρήκα με σιγουριά πού να πατήσω, δεν έγινε τίποτα. Στείλε διαγνωστικά από τις Ρυθμίσεις."
-        "failed:menu" -> "Δεν βρήκα την επεξεργασία στη σελίδα. Στείλε διαγνωστικά από τις Ρυθμίσεις."
+        "failed:menu", "failed:dialog" -> "Δεν βρήκα την επιλογή στη σελίδα, δεν έγινε τίποτα. Στείλε διαγνωστικά από τις Ρυθμίσεις."
         "failed:picker" -> "Δεν άνοιξαν οι αντιδράσεις στη σελίδα."
         "failed:typing" -> "Το κείμενο δεν γράφτηκε στη σελίδα."
         "failed:refused" -> "Το Facebook δεν το δέχτηκε."

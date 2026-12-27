@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -120,6 +121,7 @@ fun CommentActions(
     onOpenSource: (PostSource) -> Unit,
     onReply: () -> Unit,
     onEdit: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val interactions = LocalInteractions.current
     Held(
@@ -133,17 +135,19 @@ fun CommentActions(
     ) {
         val author = comment.body.authorSource()
         Box(Modifier.weight(1f)) {
-            ProfileChip(
-                // Short, to leave room for the button to change it.
-                if (comment.mine) "Εσύ" else comment.body.author,
-                comment.body.authorPicture,
-                author?.let {
-                    {
-                        onDismiss()
-                        onOpenSource(it)
-                    }
-                },
-            )
+            // Nobody needs the way to their own profile, and its place goes to the buttons.
+            if (!comment.mine) {
+                ProfileChip(
+                    comment.body.author,
+                    comment.body.authorPicture,
+                    author?.let {
+                        {
+                            onDismiss()
+                            onOpenSource(it)
+                        }
+                    },
+                )
+            }
         }
         CopyButton(comment.body.text, onDismiss)
         if (comment.mine) {
@@ -154,6 +158,16 @@ fun CommentActions(
                 Icon(
                     Icons.Filled.Edit,
                     contentDescription = "Επεξεργασία",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = {
+                onDismiss()
+                onDelete()
+            }) {
+                Icon(
+                    Icons.Outlined.Delete,
+                    contentDescription = "Διαγραφή",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

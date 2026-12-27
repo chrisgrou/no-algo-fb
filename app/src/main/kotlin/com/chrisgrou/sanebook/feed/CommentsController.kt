@@ -330,6 +330,18 @@ class CommentsController(context: Context, initialPost: FeedPost, initialSort: C
         rows = arrange(ofPost(comments.values, post.id), sort)
     }
 
+    /** Takes a deleted comment away, with the replies that went with it. */
+    fun showDeleted(id: String) {
+        val before = comments.size
+        var gone = setOf(id)
+        while (gone.isNotEmpty()) {
+            gone.forEach { comments.remove(it) }
+            gone = comments.values.filter { it.parentId in gone }.mapTo(HashSet()) { it.id }
+        }
+        rows = arrange(ofPost(comments.values, post.id), sort)
+        post = post.copy(comments = post.comments?.let { (it - (before - comments.size)).coerceAtLeast(0) })
+    }
+
     /** Everything a reload brings anew. */
     fun ids(): List<String> = comments.keys + post.id
 

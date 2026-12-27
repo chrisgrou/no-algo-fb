@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -49,6 +50,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -106,6 +108,7 @@ fun PostScreen(
     val status = controller.status
     val listState = controller.listState
     var held by remember { mutableStateOf<String?>(null) }
+    var toDelete by remember { mutableStateOf<PostComment?>(null) }
     val interactions = LocalInteractions.current
     val box = remember { FocusRequester() }
     var wantsBox by remember { mutableStateOf(compose) }
@@ -135,6 +138,21 @@ fun PostScreen(
     }
 
     BackHandler(onBack = onBack)
+
+    toDelete?.let { comment ->
+        AlertDialog(
+            onDismissRequest = { toDelete = null },
+            title = { Text("Διαγραφή σχολίου;") },
+            text = { Text(comment.body.text, maxLines = 4, overflow = TextOverflow.Ellipsis) },
+            confirmButton = {
+                TextButton(onClick = {
+                    toDelete = null
+                    interactions?.delete(controller, comment)
+                }) { Text("Διαγραφή", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Άκυρο") } },
+        )
+    }
 
     val nearEnd by remember(listState) {
         derivedStateOf {
@@ -240,7 +258,8 @@ fun PostScreen(
                         }
                     }
                     items(rows, key = { it.comment.id }, contentType = { "comment" }) { row ->
-                        Box {
+                        val leaving = interactions != null && row.comment.id in interactions.deleting
+                        Box(Modifier.alpha(if (leaving) 0.4f else 1f)) {
                             CommentItem(
                                 row,
                                 { held = row.comment.id },
@@ -260,6 +279,7 @@ fun PostScreen(
                                         controller.startEditing(row.comment)
                                         wantsBox = true
                                     },
+                                    onDelete = { toDelete = row.comment },
                                 )
                             }
                         }
