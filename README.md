@@ -16,6 +16,7 @@ The two install side by side and update from separate releases.
   followed, and Facebook's own home feed.
 - `feed/PostScreen.kt` shows a post with its comments, which `feed/CommentsController.kt`
   reads the same way from the post's own page. Videos play in `feed/VideoPlayer.kt`.
+- `feed/SourceScreen.kt` shows the posts of one group, page or person.
 - `web/PostWebScreen.kt` opens Facebook's own page, for liking and commenting.
 
 When Facebook changes its data and posts stop loading, "Αποστολή διαγνωστικών" in the

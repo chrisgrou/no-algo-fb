@@ -69,14 +69,16 @@ fun PostItem(
     onOpen: (() -> Unit)?,
     onOpenLink: (String) -> Unit,
     onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
+    onOpenSource: (PostSource) -> Unit,
     fullText: Boolean = false,
+    byAuthor: Boolean = false,
     sourceAction: @Composable () -> Unit = {},
 ) {
     Column(
         Modifier.fillMaxWidth().clickable(enabled = onOpen != null) { onOpen?.invoke() }.padding(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        PostHeader(post, sourceAction)
+        PostHeader(post, byAuthor, onOpenSource, sourceAction)
         BodyContent(post.body, fullText, onOpen, onOpenLink, onOpenMedia)
         post.shared?.let { shared ->
             Column(
@@ -92,7 +94,9 @@ fun PostItem(
                     Text(
                         it,
                         style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                        modifier = Modifier
+                            .clickable(enabled = shared.authorUrl != null) { shared.authorSource()?.let(onOpenSource) }
+                            .padding(horizontal = 16.dp),
                     )
                 }
                 BodyContent(shared, fullText, onOpen, onOpenLink, onOpenMedia)
@@ -103,7 +107,16 @@ fun PostItem(
 }
 
 @Composable
-private fun PostHeader(post: FeedPost, sourceAction: @Composable () -> Unit) {
+private fun PostHeader(
+    post: FeedPost,
+    byAuthor: Boolean,
+    onOpenSource: (PostSource) -> Unit,
+    sourceAction: @Composable () -> Unit,
+) {
+    val asGroup = post.group != null && !byAuthor
+    val author = post.body.authorSource()
+    val main = if (asGroup) post.groupSource() else author
+    val openMain = Modifier.clickable(enabled = main != null) { main?.let(onOpenSource) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -111,24 +124,27 @@ private fun PostHeader(post: FeedPost, sourceAction: @Composable () -> Unit) {
     ) {
         // Square for a group, round for a person or page.
         Avatar(
-            name = post.source,
-            picture = if (post.group != null) post.groupPicture else post.body.authorPicture,
-            shape = if (post.group != null) RoundedCornerShape(10.dp) else CircleShape,
+            name = if (asGroup) post.source else post.body.author.orEmpty(),
+            picture = if (asGroup) post.groupPicture else post.body.authorPicture,
+            shape = if (asGroup) RoundedCornerShape(10.dp) else CircleShape,
+            modifier = openMain,
         )
         Column(Modifier.weight(1f)) {
             Text(
-                post.source,
+                if (asGroup) post.source else post.body.author.orEmpty(),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = openMain,
             )
             Text(
-                listOfNotNull(post.body.author.takeIf { post.group != null }, relativeTime(post.timeSeconds)).joinToString(" · "),
+                listOfNotNull(post.body.author.takeIf { asGroup }, relativeTime(post.timeSeconds)).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable(enabled = asGroup && author != null) { author?.let(onOpenSource) },
             )
         }
         sourceAction()
@@ -181,9 +197,9 @@ fun relativeTime(seconds: Long): String? = remember(seconds) {
 }
 
 @Composable
-fun Avatar(name: String, picture: String?, shape: Shape, size: Dp = 42.dp) {
+fun Avatar(name: String, picture: String?, shape: Shape, modifier: Modifier = Modifier, size: Dp = 42.dp) {
     Box(
-        Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.secondaryContainer),
+        Modifier.size(size).clip(shape).then(modifier).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         // Stays visible underneath when there is no picture or it doesn't load.

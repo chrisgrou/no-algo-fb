@@ -28,16 +28,19 @@ const val FACEBOOK_ORIGIN = "https://www.facebook.com"
 const val DESKTOP_USER_AGENT =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 
-/** A WebView for a page nobody looks at, with feed_reader.js reporting what it loads.
- *  The callbacks run on the main thread. */
+/** A WebView for a page nobody looks at, with feed_reader.js reporting what it loads:
+ *  its comments if [handleComments] is given, otherwise its posts. The callbacks run on
+ *  the main thread. */
 @SuppressLint("SetJavaScriptEnabled")
 fun createPageReader(
     context: Context,
     handlePosts: (List<FeedPost>) -> Unit = {},
-    handleComments: (List<PostComment>) -> Unit = {},
+    handleComments: ((List<PostComment>) -> Unit)? = null,
     handleLogin: () -> Unit,
 ): WebView {
-    val script = context.assets.open("feed_reader.js").bufferedReader().use { it.readText() }
+    val reads = if (handleComments != null) "comments" else "posts"
+    val script = "window.__ffwReads = '$reads';\n" +
+        context.assets.open("feed_reader.js").bufferedReader().use { it.readText() }
     val documentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
     return WebView(context).apply {
         layoutParams = ViewGroup.LayoutParams(
@@ -53,7 +56,7 @@ fun createPageReader(
         settings.setUserAgentString(DESKTOP_USER_AGENT)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-        addJavascriptInterface(PageReaderBridge(handlePosts, handleComments, handleLogin), "FeedReader")
+        addJavascriptInterface(PageReaderBridge(handlePosts, handleComments ?: {}, handleLogin), "FeedReader")
         webViewClient = object : WebViewClient() {
             // Best effort on a WebView too old for document-start scripts.
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {

@@ -69,6 +69,7 @@ fun FeedScreen(
     feeds: Feeds,
     sourcesViewModel: SourcesViewModel,
     onOpenPost: (FeedPost) -> Unit,
+    onOpenSource: (PostSource) -> Unit,
     onOpenLink: (String) -> Unit,
     onOpenMedia: (FeedPost, List<FeedMedia>, FeedMedia) -> Unit,
     onOpenSettings: () -> Unit,
@@ -206,6 +207,7 @@ fun FeedScreen(
                                 post = post,
                                 showReactions = !hideReactions,
                                 onOpen = { onOpenPost(post) },
+                                onOpenSource = onOpenSource,
                                 onOpenLink = onOpenLink,
                                 onOpenMedia = { media, tapped -> onOpenMedia(post, media, tapped) },
                                 sourceAction = {
@@ -253,7 +255,12 @@ private fun SeenDivider() {
 }
 
 @Composable
-private fun ListFooter(status: FeedStatus, onRetry: () -> Unit, onLoadMore: () -> Unit) {
+fun ListFooter(
+    status: FeedStatus,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+    failedText: String = "Η ανανέωση απέτυχε",
+) {
     Column(
         Modifier.fillMaxWidth().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -262,7 +269,7 @@ private fun ListFooter(status: FeedStatus, onRetry: () -> Unit, onLoadMore: () -
         when (status) {
             FeedStatus.Loading, FeedStatus.LoadingMore -> CircularProgressIndicator()
             FeedStatus.Failed -> {
-                Text("Η ανανέωση απέτυχε")
+                Text(failedText, textAlign = TextAlign.Center)
                 OutlinedButton(onClick = onRetry) { Text("Δοκίμασε ξανά") }
             }
             else -> {

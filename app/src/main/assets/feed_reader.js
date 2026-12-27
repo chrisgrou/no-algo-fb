@@ -1,7 +1,7 @@
 // Reads Facebook's pages. Runs at document start in the WebViews made by PageReader.kt and
 // turns the JSON a page of www.facebook.com downloads for itself into plain objects: posts
-// for FeedReader.onPosts on a feed page, comments for FeedReader.onComments on the page of
-// a single post.
+// for FeedReader.onPosts, or comments for FeedReader.onComments. PageReader.kt says which, in
+// a line put in front of this file.
 //
 // Responses are only read, never altered or re-sent. It has to run before Facebook's own
 // code so that XMLHttpRequest/fetch are wrapped before anything keeps a reference to them.
@@ -20,8 +20,7 @@
 (function () {
   if (window.__ffwFeed) return;
 
-  // Feeds live at "/" and nowhere else.
-  var ON_FEED = location.pathname === '/';
+  var READS_POSTS = window.__ffwReads !== 'comments';
   var MAX_NODES = 60000;
   var sizes = {};
   var pending = {};
@@ -177,6 +176,16 @@
     };
   }
 
+  // Members of a group are linked by their activity in it; what is wanted is the profile.
+  // Someone posting anonymously has none.
+  function profileOf(actor) {
+    if (/Anon/.test(actor.__typename || '')) return null;
+    var url = actor.profile_url || actor.url;
+    if (typeof url === 'string' && /^https:\/\/[^/]*facebook\.com\/./.test(url) && !/\/groups\//.test(url)) return url;
+    var id = /^\d+$/.test(actor.id || '') ? actor.id : (/\/user\/(\d+)/.exec(url || '') || [])[1];
+    return id ? 'https://www.facebook.com/' + id : null;
+  }
+
   function bodyOf(content) {
     var actor = (content.actors || [])[0] || {};
     var attachments = content.attachments || [];
@@ -187,6 +196,7 @@
     return {
       author: actor.name || null,
       authorPicture: at(actor, 'profile_picture', 'uri'),
+      authorUrl: profileOf(actor),
       text: (message && message.text) || '',
       media: media,
       link: media.length ? null : linkIn(attachments),
@@ -200,15 +210,18 @@
     // Listed more than once, and only some of the copies carry the picture.
     var groupName = null;
     var groupPicture = null;
+    var groupId = null;
     each({ a: story.to, b: sections.context_layout }, function (key, value) {
       if (!isObject(value) || value.__typename !== 'Group' || !value.name) return false;
       groupName = groupName || value.name;
+      groupId = groupId || value.id;
       groupPicture = groupPicture || at(value, 'profile_picture', 'uri');
       return !!groupPicture;
     });
     post.id = String(story.post_id);
     post.group = groupName;
     post.groupPicture = groupPicture;
+    post.groupUrl = groupId ? 'https://www.facebook.com/groups/' + groupId : null;
     post.time = at(sections, 'timestamp', 'story', 'creation_time') || story.creation_time ||
       find(sections.context_layout, function (key, value) {
         return key === 'creation_time' && typeof value === 'number' ? value : null;
@@ -341,6 +354,7 @@
       id: key,
       parent: parentKey && parentKey !== key ? parentKey : null,
       author: node.author.name,
+      authorUrl: profileOf(node.author),
       authorPicture: find(node.author, function (name, value) {
         return /^profile_picture/.test(name) && isObject(value) && value.uri ? value.uri : null;
       }),
@@ -392,7 +406,7 @@
   }
 
   function read(root) {
-    if (ON_FEED) collect(root); else collectComments(root);
+    if (READS_POSTS) collect(root); else collectComments(root);
   }
 
   // A streamed response is several JSON documents, one per line.
@@ -449,7 +463,7 @@
       if (seenScripts.has(scripts[i])) continue;
       seenScripts.add(scripts[i]);
       var text = scripts[i].textContent || '';
-      if (text.indexOf(ON_FEED ? 'post_id' : '"Comment"') < 0) continue;
+      if (text.indexOf(READS_POSTS ? 'post_id' : '"Comment"') < 0) continue;
       stats.embedded++;
       ingest(text);
     }
@@ -577,7 +591,7 @@
     diagnose: function () {
       return 'location: ' + location.origin + location.pathname + '\ntitle: ' + document.title +
         '\nstats: ' + JSON.stringify(stats) +
-        (ON_FEED ? '' : '\nbuttons: ' + JSON.stringify(buttonsIn(document, function (text) {
+        (READS_POSTS ? '' : '\nbuttons: ' + JSON.stringify(buttonsIn(document, function (text) {
           return text.length > 0 && text.length < 60;
         }).slice(0, 60).map(buttonText))) + '\n\n' + samples.map(skeleton).join('\n\n=====\n\n');
     },

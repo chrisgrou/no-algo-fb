@@ -24,10 +24,22 @@ data class FeedLink(val url: String, val title: String?, val image: String?)
 data class PostBody(
     val author: String?,
     val authorPicture: String?,
+    val authorUrl: String?,
     val text: String,
     val media: List<FeedMedia>,
     val link: FeedLink?,
 )
+
+/** A group, page or person, to be looked at on its own. */
+@Immutable
+data class PostSource(val name: String, val picture: String?, val url: String, val isGroup: Boolean)
+
+/** Null when there is nothing to open, as for an anonymous author. */
+fun PostBody.authorSource(): PostSource? =
+    if (author == null || authorUrl == null) null else PostSource(author, authorPicture, authorUrl, isGroup = false)
+
+fun FeedPost.groupSource(): PostSource? =
+    if (group == null || groupUrl == null) null else PostSource(source, groupPicture, groupUrl, isGroup = true)
 
 @Immutable
 data class FeedPost(
@@ -35,6 +47,7 @@ data class FeedPost(
     val body: PostBody,
     val group: String?,
     val groupPicture: String?,
+    val groupUrl: String?,
     /** 0 when Facebook didn't say. */
     val timeSeconds: Long,
     val url: String?,
@@ -60,6 +73,7 @@ private fun parsePost(json: JSONObject) = FeedPost(
     body = parseBody(json),
     group = json.text("group"),
     groupPicture = json.text("groupPicture"),
+    groupUrl = json.text("groupUrl"),
     timeSeconds = json.optLong("time", 0L),
     url = json.text("url"),
     reactions = json.count("reactions"),
@@ -72,6 +86,7 @@ fun parseBody(json: JSONObject): PostBody {
     return PostBody(
         author = json.text("author"),
         authorPicture = json.text("authorPicture"),
+        authorUrl = json.text("authorUrl"),
         text = json.text("text").orEmpty(),
         media = (0 until media.length()).map { index ->
             val item = media.getJSONObject(index)

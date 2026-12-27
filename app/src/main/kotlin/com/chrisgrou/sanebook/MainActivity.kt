@@ -13,6 +13,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -22,12 +24,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chrisgrou.sanebook.feed.CommentsController
+import com.chrisgrou.sanebook.feed.FeedController
 import com.chrisgrou.sanebook.feed.FeedMedia
+import com.chrisgrou.sanebook.feed.FeedPage
+import com.chrisgrou.sanebook.feed.FeedPost
 import com.chrisgrou.sanebook.feed.FeedScreen
 import com.chrisgrou.sanebook.feed.Feeds
 import com.chrisgrou.sanebook.feed.PhotoSaver
 import com.chrisgrou.sanebook.feed.PhotoViewer
 import com.chrisgrou.sanebook.feed.PostScreen
+import com.chrisgrou.sanebook.feed.PostSource
+import com.chrisgrou.sanebook.feed.SourceScreen
 import com.chrisgrou.sanebook.feed.VideoPlayer
 import com.chrisgrou.sanebook.settings.SettingsScreen
 import com.chrisgrou.sanebook.settings.shareTextFile
@@ -63,12 +70,20 @@ class MainActivity : ComponentActivity() {
 }
 
 private sealed interface Screen {
+    /** Frees what the screen holds, once there is no way back to it. */
+    fun close() = Unit
+
     data object Login : Screen
     data object Feed : Screen
-    data class Post(val comments: CommentsController) : Screen
-    data class Web(val url: String, val from: Screen) : Screen
+    class Post(val comments: CommentsController) : Screen {
+        override fun close() = comments.destroy()
+    }
+    class Source(val source: PostSource, val controller: FeedController) : Screen {
+        override fun close() = controller.destroy()
+    }
+    data class Web(val url: String) : Screen
     data object Settings : Screen
-    data class Sources(val from: Screen) : Screen
+    data object Sources : Screen
 }
 
 private sealed interface Viewer {
@@ -84,74 +99,113 @@ private fun App(sourcesViewModel: SourcesViewModel) {
     // Here rather than in the feed screen, so opening a post or the settings and coming
     // back finds the same posts at the same place.
     val feeds = remember { Feeds(context) }
-    var screen by remember { mutableStateOf<Screen>(if (isLoggedIn()) Screen.Feed else Screen.Login) }
+    // The last one shows; the ones before it are where "back" leads.
+    val stack = remember { mutableStateListOf<Screen>(if (isLoggedIn()) Screen.Feed else Screen.Login) }
 
     var viewer by remember { mutableStateOf<Viewer?>(null) }
     val hideReactions by sourcesViewModel.hideReactions.collectAsState()
 
-    fun openMedia(postUrl: String?, media: List<FeedMedia>, tapped: FeedMedia) {
+    // Ignored once another screen is on top, so a double tap doesn't open two.
+    fun open(from: Screen, next: () -> Screen) {
+        if (stack.last() === from) stack += next()
+    }
+
+    fun back(from: Screen) {
+        if (stack.last() !== from || stack.size == 1) return
+        stack.removeAt(stack.lastIndex)
+        from.close()
+    }
+
+    fun startAt(screen: Screen) {
+        val old = stack.toList()
+        stack.clear()
+        stack += screen
+        old.forEach { it.close() }
+    }
+
+    fun openMedia(from: Screen, postUrl: String?, media: List<FeedMedia>, tapped: FeedMedia) {
         val photos = media.filter { !it.isVideo }
         when {
             !tapped.isVideo -> viewer = Viewer.Photos(photos, photos.indexOf(tapped))
             tapped.videoUrl != null -> viewer = Viewer.Video(tapped.videoUrl, postUrl)
-            postUrl != null -> screen = Screen.Web(postUrl, from = screen)
+            postUrl != null -> open(from) { Screen.Web(postUrl) }
         }
     }
 
+    fun openPost(from: Screen, post: FeedPost) = open(from) { Screen.Post(CommentsController(context, post)) }
+
+    fun openSource(from: Screen, source: PostSource) =
+        open(from) { Screen.Source(source, FeedController(context, FeedPage.of(source))) }
+
     DisposableEffect(feeds) {
         onDispose {
+            stack.forEach { it.close() }
             feeds.destroy()
-            openPostOf(screen)?.destroy()
         }
     }
     // Facebook's pages keep polling otherwise, for nobody, on the user's battery.
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { feeds.pauseTimers() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { feeds.resumeTimers() }
 
-    when (val current = screen) {
-        Screen.Login -> LoginScreen(onDone = { screen = Screen.Feed })
+    when (val current = stack.last()) {
+        Screen.Login -> LoginScreen(onDone = { startAt(Screen.Feed) })
         Screen.Feed -> FeedScreen(
             feeds = feeds,
             sourcesViewModel = sourcesViewModel,
-            onOpenPost = { screen = Screen.Post(CommentsController(context, it)) },
-            onOpenLink = { screen = Screen.Web(it, from = current) },
-            onOpenMedia = { post, media, tapped -> openMedia(post.url, media, tapped) },
-            onOpenSettings = { screen = Screen.Settings },
-            onOpenSources = { screen = Screen.Sources(from = Screen.Feed) },
-            onLogin = { screen = Screen.Login },
+            onOpenPost = { openPost(current, it) },
+            onOpenSource = { openSource(current, it) },
+            onOpenLink = { open(current) { Screen.Web(it) } },
+            onOpenMedia = { post, media, tapped -> openMedia(current, post.url, media, tapped) },
+            onOpenSettings = { open(current) { Screen.Settings } },
+            onOpenSources = { open(current) { Screen.Sources } },
+            onLogin = { startAt(Screen.Login) },
         )
-        is Screen.Post -> {
-            fun leaveFor(next: Screen) {
-                screen = next
-                current.comments.destroy()
-            }
+        // Keyed: the one below may be of the same kind, and must not inherit its state.
+        is Screen.Post -> key(current) {
             PostScreen(
                 controller = current.comments,
                 showReactions = !hideReactions,
-                onBack = { leaveFor(Screen.Feed) },
-                onLogin = { leaveFor(Screen.Login) },
-                onOpenLink = { screen = Screen.Web(it, from = current) },
-                onOpenMedia = { media, tapped -> openMedia(current.comments.post.url, media, tapped) },
+                onBack = { back(current) },
+                onLogin = { startAt(Screen.Login) },
+                onOpenSource = { openSource(current, it) },
+                onOpenLink = { open(current) { Screen.Web(it) } },
+                onOpenMedia = { media, tapped -> openMedia(current, current.comments.post.url, media, tapped) },
                 onSendDiagnostics = {
                     current.comments.diagnose { shareTextFile(context, "sanebook_comments", it) }
                 },
             )
         }
-        is Screen.Web -> PostWebScreen(url = current.url, onBack = { screen = current.from })
+        is Screen.Source -> key(current) {
+            SourceScreen(
+                source = current.source,
+                controller = current.controller,
+                sourcesViewModel = sourcesViewModel,
+                onBack = { back(current) },
+                onLogin = { startAt(Screen.Login) },
+                onOpenPost = { openPost(current, it) },
+                onOpenSource = { openSource(current, it) },
+                onOpenLink = { open(current) { Screen.Web(it) } },
+                onOpenMedia = { post, media, tapped -> openMedia(current, post.url, media, tapped) },
+                onSendDiagnostics = {
+                    current.controller.diagnose { shareTextFile(context, "sanebook_source", it) }
+                },
+            )
+        }
+        is Screen.Web -> PostWebScreen(url = current.url, onBack = { back(current) })
         Screen.Settings -> SettingsScreen(
             sourcesViewModel = sourcesViewModel,
             updateViewModel = updateViewModel,
-            onBack = { screen = Screen.Feed },
-            onOpenSources = { screen = Screen.Sources(from = Screen.Settings) },
+            onBack = { back(current) },
+            onOpenSources = { open(current) { Screen.Sources } },
             onSendDiagnostics = { feeds.diagnose { shareTextFile(context, "sanebook_next", it) } },
         )
-        is Screen.Sources -> SourcesScreen(onBack = { screen = current.from }, sourcesViewModel = sourcesViewModel)
+        Screen.Sources -> SourcesScreen(onBack = { back(current) }, sourcesViewModel = sourcesViewModel)
     }
-    when (val open = viewer) {
+    when (val shown = viewer) {
         null -> Unit
         is Viewer.Photos -> PhotoViewer(
-            photos = open.photos,
-            initialIndex = open.index,
+            photos = shown.photos,
+            initialIndex = shown.index,
             onSave = { url ->
                 scope.launch {
                     val saved = PhotoSaver.saveImage(context, url)
@@ -169,20 +223,14 @@ private fun App(sourcesViewModel: SourcesViewModel) {
             onDismiss = { viewer = null },
         )
         is Viewer.Video -> VideoPlayer(
-            url = open.url,
-            onOpenOnFacebook = open.postUrl?.let { url ->
+            url = shown.url,
+            onOpenOnFacebook = shown.postUrl?.let { url ->
                 {
                     viewer = null
-                    screen = Screen.Web(url, from = screen)
+                    open(stack.last()) { Screen.Web(url) }
                 }
             },
             onDismiss = { viewer = null },
         )
     }
-}
-
-private fun openPostOf(screen: Screen): CommentsController? = when (screen) {
-    is Screen.Post -> screen.comments
-    is Screen.Web -> openPostOf(screen.from)
-    else -> null
 }

@@ -1,6 +1,7 @@
 package com.chrisgrou.sanebook.feed
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,7 @@ fun PostScreen(
     showReactions: Boolean,
     onBack: () -> Unit,
     onLogin: () -> Unit,
+    onOpenSource: (PostSource) -> Unit,
     onOpenLink: (String) -> Unit,
     onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
     onSendDiagnostics: () -> Unit,
@@ -88,7 +90,7 @@ fun PostScreen(
                 title = { Text(post.source, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Πίσω στο feed")
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Πίσω")
                     }
                 },
                 actions = {
@@ -141,6 +143,7 @@ fun PostScreen(
                             showReactions = showReactions,
                             fullText = true,
                             onOpen = null,
+                            onOpenSource = onOpenSource,
                             onOpenLink = onOpenLink,
                             onOpenMedia = onOpenMedia,
                         )
@@ -148,7 +151,7 @@ fun PostScreen(
                     }
                     item(key = "sort", contentType = "sort") { SortRow(controller.sort, controller::changeSort) }
                     items(rows, key = { it.comment.id }, contentType = { "comment" }) { row ->
-                        CommentItem(row, showReactions, onOpenLink, onOpenMedia)
+                        CommentItem(row, showReactions, onOpenSource, onOpenLink, onOpenMedia)
                         if (row.hiddenReplies in 1..AUTO_REPLIES) {
                             LaunchedEffect(row.comment.id) { controller.autoLoadReplies(row.comment.id) }
                         }
@@ -189,10 +192,13 @@ private fun SortRow(sort: CommentSort, onChange: (CommentSort) -> Unit) {
 private fun CommentItem(
     row: CommentRow,
     showReactions: Boolean,
+    onOpenSource: (PostSource) -> Unit,
     onOpenLink: (String) -> Unit,
     onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
 ) {
     val comment = row.comment
+    val author = comment.body.authorSource()
+    val openAuthor = Modifier.clickable(enabled = author != null) { author?.let(onOpenSource) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -203,6 +209,7 @@ private fun CommentItem(
             name = comment.body.author.orEmpty(),
             picture = comment.body.authorPicture,
             shape = CircleShape,
+            modifier = openAuthor,
             size = if (row.depth == 0) 36.dp else 28.dp,
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -210,6 +217,7 @@ private fun CommentItem(
                 comment.body.author.orEmpty(),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
+                modifier = openAuthor,
             )
             if (comment.body.text.isNotBlank()) {
                 PostText(

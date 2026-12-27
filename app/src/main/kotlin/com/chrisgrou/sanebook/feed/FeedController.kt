@@ -22,13 +22,26 @@ private const val BATCH_SETTLE_MS = 1_200L
 private const val PREFS_NAME = "feed"
 private const val KEY_NEWEST_SEEN = "newest_seen_seconds"
 
-enum class FeedPage(val url: String, val chronological: Boolean) {
-    /** Facebook's own "Feeds" view: only what the account follows, newest first, no
-     *  suggestions. Exists only on the desktop site, hence the desktop user agent. */
-    Following("$FACEBOOK_ORIGIN/?filter=all&sk=h_chr", true),
+data class FeedPage(
+    val url: String,
+    val chronological: Boolean,
+    /** Set on the page of a single group: its posts may not say again where they are. */
+    val group: PostSource? = null,
+) {
+    companion object {
+        /** Facebook's own "Feeds" view: only what the account follows, newest first, no
+         *  suggestions. Exists only on the desktop site, hence the desktop user agent. */
+        val Following = FeedPage("$FACEBOOK_ORIGIN/?filter=all&sk=h_chr", chronological = true)
 
-    /** The home page, in Facebook's order and with its suggestions. */
-    Home("$FACEBOOK_ORIGIN/", false),
+        /** The home page, in Facebook's order and with its suggestions. */
+        val Home = FeedPage("$FACEBOOK_ORIGIN/", chronological = false)
+
+        fun of(source: PostSource) = if (source.isGroup) {
+            FeedPage("${source.url}?sorting_setting=CHRONOLOGICAL", chronological = true, group = source)
+        } else {
+            FeedPage(source.url, chronological = true)
+        }
+    }
 }
 
 enum class FeedStatus { Loading, LoadingMore, Idle, NoMore, NeedsLogin, Failed }
@@ -73,7 +86,7 @@ class FeedController(context: Context, private val page: FeedPage) {
     fun refresh() {
         started = true
         replaceOnNextBatch = true
-        if (page.chronological) seenUntilSeconds = prefs.getLong(KEY_NEWEST_SEEN, 0L)
+        if (page == FeedPage.Following) seenUntilSeconds = prefs.getLong(KEY_NEWEST_SEEN, 0L)
         status = FeedStatus.Loading
         job?.cancel()
         webView.loadUrl(page.url)
@@ -120,7 +133,11 @@ class FeedController(context: Context, private val page: FeedPage) {
         val replacing = replaceOnNextBatch
         val merged = LinkedHashMap<String, FeedPost>()
         if (!replacing) posts.forEach { merged[it.id] = it }
-        incoming.forEach { merged[it.id] = it }
+        incoming.forEach { post ->
+            val group = page.group.takeIf { post.group == null }
+            merged[post.id] =
+                if (group == null) post else post.copy(group = group.name, groupPicture = group.picture, groupUrl = group.url)
+        }
         posts = if (page.chronological) merged.values.sortedByDescending { it.timeSeconds } else merged.values.toList()
         replaceOnNextBatch = false
         // Slow connection: posts turned up after the wait had already given up.
@@ -130,7 +147,7 @@ class FeedController(context: Context, private val page: FeedPage) {
             scope.launch { fullListState.scrollToItem(0) }
         }
 
-        if (!page.chronological) return
+        if (page != FeedPage.Following) return
         val newest = posts.first().timeSeconds
         if (newest > prefs.getLong(KEY_NEWEST_SEEN, 0L)) {
             prefs.edit().putLong(KEY_NEWEST_SEEN, newest).apply()
