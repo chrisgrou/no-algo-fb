@@ -226,15 +226,11 @@ fun FeedScreen(
                                 if (held == post.id) {
                                     PostActions(
                                         post = post,
-                                        isListed = post.source in listed,
                                         onDismiss = { held = null },
                                         onOpen = { onOpenPost(post) },
                                         onOpenSource = onOpenSource,
                                         onOpenLink = onOpenLink,
                                         onCompose = { onCompose(post) },
-                                        showMenu = layout == FeedLayout.Compact,
-                                        onAdd = { changeSource(post.source, add = true) },
-                                        onRemove = { changeSource(post.source, add = false) },
                                     )
                                 }
                             }

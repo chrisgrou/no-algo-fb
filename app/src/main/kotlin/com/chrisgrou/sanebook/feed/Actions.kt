@@ -57,16 +57,11 @@ import androidx.compose.ui.window.PopupProperties
 @Composable
 fun PostActions(
     post: FeedPost,
-    isListed: Boolean?,
     onDismiss: () -> Unit,
     onOpen: () -> Unit,
     onOpenSource: (PostSource) -> Unit,
     onOpenLink: (String) -> Unit,
     onCompose: () -> Unit,
-    onAdd: () -> Unit = {},
-    onRemove: () -> Unit = {},
-    /** Where the post has no ⋮ of its own to reach the rest from. */
-    showMenu: Boolean = false,
     /** The post's own screen, whose page a reaction can use. */
     open: CommentsController? = null,
 ) {
@@ -111,16 +106,6 @@ fun PostActions(
         FilledTonalButton(onClick = { leave(onCompose) }) {
             Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
             Text("Σχόλιο", modifier = Modifier.padding(start = 8.dp))
-        }
-        // Otherwise the name is squeezed out.
-        if (showMenu) {
-            PostMenu(
-                post,
-                isListed,
-                { url -> leave { onOpenLink(url) } },
-                onAdd = { leave(onAdd) },
-                onRemove = { leave(onRemove) },
-            )
         }
     }
 }

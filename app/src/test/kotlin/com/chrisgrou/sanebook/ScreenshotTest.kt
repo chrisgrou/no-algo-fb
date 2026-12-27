@@ -114,7 +114,7 @@ class ScreenshotTest {
             FeedTopBar(FeedView.Following, FeedLayout.Large, {}, {}, {}, {}, {})
             Box {
                 PostItem(posts[0], onOpen = {}, onOpenLink = {}, onOpenMedia = { _, _ -> }, onOpenSource = {})
-                PostActions(posts[0], true, {}, {}, {}, {}, {})
+                PostActions(posts[0], {}, {}, {}, {}, {})
             }
         }
     }

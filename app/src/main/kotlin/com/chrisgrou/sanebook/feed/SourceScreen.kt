@@ -42,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.chrisgrou.sanebook.sources.FeedLayout
 import com.chrisgrou.sanebook.sources.SourcesViewModel
 import com.chrisgrou.sanebook.sources.hasSource
 
@@ -152,13 +151,11 @@ fun SourceScreen(
                             if (held == post.id) {
                                 PostActions(
                                     post = post,
-                                    isListed = null,
                                     onDismiss = { held = null },
                                     onOpen = { onOpenPost(post) },
                                     onOpenSource = { if (it.url != source.url) onOpenSource(it) },
                                     onOpenLink = onOpenLink,
                                     onCompose = { onCompose(post) },
-                                    showMenu = layout == FeedLayout.Compact,
                                 )
                             }
                         }

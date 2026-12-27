@@ -200,7 +200,6 @@ fun PostScreen(
                         if (held == post.id) {
                             PostActions(
                                 post = post,
-                                isListed = isListed,
                                 onDismiss = { held = null },
                                 onOpen = {},
                                 onOpenSource = onOpenSource,
@@ -209,8 +208,6 @@ fun PostScreen(
                                     controller.replyTo = null
                                     wantsBox = true
                                 },
-                                onAdd = onAdd,
-                                onRemove = onRemove,
                                 open = controller,
                             )
                         }
