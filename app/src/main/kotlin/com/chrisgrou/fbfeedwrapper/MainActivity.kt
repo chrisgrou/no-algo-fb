@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -46,7 +47,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chrisgrou.fbfeedwrapper.debug.DUMP_FILTER_REPORT_JS
 import com.chrisgrou.fbfeedwrapper.debug.DUMP_NAV_REPORT_JS
 import com.chrisgrou.fbfeedwrapper.debug.DUMP_VIEWPORT_HTML_JS
-import com.chrisgrou.fbfeedwrapper.debug.FeedProbeScreen
 import com.chrisgrou.fbfeedwrapper.debug.shareHtmlDump
 import com.chrisgrou.fbfeedwrapper.filter.FeedFilterBridge
 import com.chrisgrou.fbfeedwrapper.history.HistoryScreen
@@ -54,6 +54,9 @@ import com.chrisgrou.fbfeedwrapper.history.PostHistoryPreferences
 import com.chrisgrou.fbfeedwrapper.media.MediaBridge
 import com.chrisgrou.fbfeedwrapper.media.MediaDownloader
 import com.chrisgrou.fbfeedwrapper.nav.NavigationBridge
+import com.chrisgrou.fbfeedwrapper.nativefeed.NativeFeedController
+import com.chrisgrou.fbfeedwrapper.nativefeed.NativeFeedScreen
+import com.chrisgrou.fbfeedwrapper.nativefeed.PostWebScreen
 import com.chrisgrou.fbfeedwrapper.scroll.ScrollPositionBridge
 import com.chrisgrou.fbfeedwrapper.settings.AllowedSourcesScreen
 import com.chrisgrou.fbfeedwrapper.settings.DebugScreen
@@ -299,7 +302,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { Feed, Settings, Sync, AllowedSources, Debug, TabIcons, Enhancements, History, FeedProbe }
+private enum class Screen { Feed, Settings, Sync, AllowedSources, Debug, TabIcons, Enhancements, History, NativeFeed, NativePost }
 
 @Composable
 private fun App(
@@ -378,7 +381,27 @@ private fun App(
         onPendingExternalUrlHandled()
     }
 
+    // Created only once the new feed is actually opened, so the classic one can't be
+    // affected by anything in it.
+    var nativeFeed by remember { mutableStateOf<NativeFeedController?>(null) }
+    var nativePostUrl by remember { mutableStateOf("") }
+    DisposableEffect(Unit) { onDispose { nativeFeed?.destroy() } }
+
     when (screen) {
+        Screen.NativeFeed -> nativeFeed?.let { controller ->
+            NativeFeedScreen(
+                controller = controller,
+                settingsViewModel = settingsViewModel,
+                displayPreferences = displayPreferences,
+                onOpenPost = { url ->
+                    nativePostUrl = url
+                    screen = Screen.NativePost
+                },
+                onOpenClassic = { screen = Screen.Feed },
+                onSaveImage = onSaveImage,
+            )
+        }
+        Screen.NativePost -> PostWebScreen(url = nativePostUrl, onBack = { screen = Screen.NativeFeed })
         Screen.Feed -> FbWebViewScreen(
             webView = webView,
             canGoBack = canGoBack,
@@ -392,6 +415,10 @@ private fun App(
         )
         Screen.Settings -> SettingsScreen(
             onBack = { screen = Screen.Feed },
+            onOpenNativeFeed = {
+                if (nativeFeed == null) nativeFeed = NativeFeedController(context)
+                screen = Screen.NativeFeed
+            },
             onOpenEnhancements = { screen = Screen.Enhancements },
             onOpenDebug = { screen = Screen.Debug },
             updateViewModel = updateViewModel,
@@ -413,10 +440,8 @@ private fun App(
         Screen.Debug -> DebugScreen(
             onBack = { screen = Screen.Settings },
             onOpenTabIcons = { screen = Screen.TabIcons },
-            onOpenFeedProbe = { screen = Screen.FeedProbe },
             debugToggles = debugToggles,
         )
-        Screen.FeedProbe -> FeedProbeScreen(onBack = { screen = Screen.Debug })
         Screen.TabIcons -> TabIconsScreen(
             onBack = { screen = Screen.Debug },
             tabPreferences = tabPreferences,

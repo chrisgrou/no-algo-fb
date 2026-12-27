@@ -37,11 +37,13 @@ private val INJECTED_ASSETS = listOf(
  */
 class FbWebViewClient(
     private val onHistoryChanged: (WebView) -> Unit = {},
+    // Off for a WebView that only wants the link routing below.
+    private val injectAssets: Boolean = true,
 ) : WebViewClient() {
 
     override fun onPageFinished(view: WebView, url: String?) {
         super.onPageFinished(view, url)
-        for (asset in INJECTED_ASSETS) {
+        for (asset in if (injectAssets) INJECTED_ASSETS else emptyList()) {
             val script = view.context.assets.open(asset).bufferedReader().use { it.readText() }
             view.evaluateJavascript(script, null)
         }

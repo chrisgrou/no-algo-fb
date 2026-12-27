@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.DynamicFeed
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -72,6 +73,7 @@ import com.chrisgrou.fbfeedwrapper.update.UpdateViewModel
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenNativeFeed: () -> Unit,
     onOpenEnhancements: () -> Unit,
     onOpenDebug: () -> Unit,
     updateViewModel: UpdateViewModel = viewModel(),
@@ -97,6 +99,13 @@ fun SettingsScreen(
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
             item {
+                ListItem(
+                    headlineContent = { Text("Νέο feed (δοκιμαστικό)") },
+                    supportingContent = { Text("Δικό μας UI, σε χρονολογική σειρά. Το κλασικό feed μένει όπως είναι") },
+                    leadingContent = { Icon(Icons.Filled.DynamicFeed, contentDescription = null) },
+                    trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenNativeFeed),
+                )
                 ListItem(
                     headlineContent = { Text("Βελτιώσεις") },
                     supportingContent = { Text("Επιτρεπόμενες πηγές, extra κουμπιά, εμφάνιση/απόκρυψη στοιχείων") },
@@ -285,7 +294,6 @@ fun EnhancementsScreen(
 fun DebugScreen(
     onBack: () -> Unit,
     onOpenTabIcons: () -> Unit,
-    onOpenFeedProbe: () -> Unit,
     debugToggles: DebugToggles,
 ) {
     val feedScopeEnabled by debugToggles.feedScopeEnabled.collectAsState()
@@ -332,11 +340,6 @@ fun DebugScreen(
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),
-                )
-                ListItem(
-                    headlineContent = { Text("Δοκιμή πηγών feed") },
-                    supportingContent = { Text("Ελέγχει αν γίνεται να φτιαχτεί δικό μας feed από τα δεδομένα του Facebook") },
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenFeedProbe),
                 )
                 Text(
                     "Toggles δοκιμής",
