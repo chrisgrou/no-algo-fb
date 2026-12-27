@@ -11,18 +11,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -89,35 +82,26 @@ fun VideoPlayer(url: String, onOpenOnFacebook: (() -> Unit)?, onDismiss: () -> U
                     if (onOpenOnFacebook != null) {
                         Button(onClick = onOpenOnFacebook) { Text("Άνοιγμα στο Facebook") }
                     }
+                    OutlinedButton(onClick = onDismiss) { Text("Κλείσιμο", color = Color.White) }
                 }
             } else {
                 AndroidView(
                     factory = {
                         PlayerView(it).apply {
                             this.player = player
+                            useController = false
                             keepScreenOn = true
-                            setShowNextButton(false)
-                            setShowPreviousButton(false)
                         }
                     },
                     onRelease = { it.player = null },
                     modifier = Modifier.fillMaxSize(),
                 )
-            }
-            Row(Modifier.fillMaxWidth().padding(4.dp)) {
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "Κλείσιμο", tint = Color.White)
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { downloadVideo(context, url) }) {
-                    Icon(Icons.Filled.Download, contentDescription = "Λήψη", tint = Color.White)
-                }
-                IconButton(onClick = {
-                    player.pause()
-                    openInOtherPlayer(context, url)
-                }) {
-                    Icon(Icons.Filled.OpenInNew, contentDescription = "Άνοιγμα με άλλη εφαρμογή", tint = Color.White)
-                }
+                VideoControls(
+                    player = player,
+                    onDownload = { downloadVideo(context, url) },
+                    onOpenElsewhere = { openInOtherPlayer(context, url) },
+                    onClose = onDismiss,
+                )
             }
         }
     }
