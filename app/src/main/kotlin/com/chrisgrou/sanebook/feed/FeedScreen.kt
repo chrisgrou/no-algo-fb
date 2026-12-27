@@ -1,7 +1,5 @@
 package com.chrisgrou.sanebook.feed
 
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,18 +41,14 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.chrisgrou.sanebook.sources.SourceMatcher
 import com.chrisgrou.sanebook.sources.SourcesViewModel
 import kotlinx.coroutines.launch
@@ -67,23 +61,22 @@ private const val MAX_FRUITLESS_LOADS = 5
 
 /**
  * The feed. Opens on the user's own list; the other two views show what the list leaves
- * out, with a button on every post to let its source in. Reading only: a post opens on
- * Facebook's own page for comments, reactions and video.
+ * out, with a button on every post to let its source in.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedScreen(
     feeds: Feeds,
     sourcesViewModel: SourcesViewModel,
-    onOpenPost: (String) -> Unit,
+    onOpenPost: (FeedPost) -> Unit,
+    onOpenLink: (String) -> Unit,
+    onOpenMedia: (FeedPost, List<FeedMedia>, FeedMedia) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSources: () -> Unit,
     onLogin: () -> Unit,
-    onSavePhoto: (String) -> Unit,
 ) {
     val sources by sourcesViewModel.sources.collectAsState()
     val hideReactions by sourcesViewModel.hideReactions.collectAsState()
-    var viewer by remember { mutableStateOf<Pair<List<FeedMedia>, Int>?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -180,24 +173,10 @@ fun FeedScreen(
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            // Behind the list, at full size: Facebook only loads more posts in a page that
-            // is laid out and, as far as it can tell, on screen. Between loads it isn't
-            // drawn at all, so it takes nothing from scrolling. Not paused or hidden
-            // instead: Facebook notices that, and refreshes the feed when it ends.
-            val loading = status == FeedStatus.Loading || status == FeedStatus.LoadingMore
-            key(controller) {
-                AndroidView(
-                    factory = { viewContext ->
-                        FrameLayout(viewContext).apply {
-                            (controller.webView.parent as? ViewGroup)?.removeView(controller.webView)
-                            addView(controller.webView)
-                        }
-                    },
-                    onRelease = { it.removeAllViews() },
-                    modifier = Modifier.fillMaxSize().clipToBounds()
-                        .graphicsLayer { alpha = if (loading) 1f else 0f },
-                )
-            }
+            HiddenPage(
+                controller.webView,
+                loading = status == FeedStatus.Loading || status == FeedStatus.LoadingMore,
+            )
             Surface(Modifier.fillMaxSize()) {
                 when {
                     status == FeedStatus.NeedsLogin -> Message(
@@ -225,13 +204,18 @@ fun FeedScreen(
                             if (index == seenFrom && index > 0) SeenDivider()
                             PostItem(
                                 post = post,
-                                isSource = post.source in listed,
                                 showReactions = !hideReactions,
-                                onAddSource = { changeSource(post.source, add = true) },
-                                onRemoveSource = { changeSource(post.source, add = false) },
-                                onOpen = { post.url?.let(onOpenPost) },
-                                onOpenPost = onOpenPost,
-                                onOpenPhoto = { media, photoIndex -> viewer = media to photoIndex },
+                                onOpen = { onOpenPost(post) },
+                                onOpenLink = onOpenLink,
+                                onOpenMedia = { media, tapped -> onOpenMedia(post, media, tapped) },
+                                sourceAction = {
+                                    SourceAction(
+                                        source = post.source,
+                                        isSource = post.source in listed,
+                                        onAdd = { changeSource(post.source, add = true) },
+                                        onRemove = { changeSource(post.source, add = false) },
+                                    )
+                                },
                             )
                             HorizontalDivider(
                                 thickness = 6.dp,
@@ -248,10 +232,6 @@ fun FeedScreen(
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
-    }
-
-    viewer?.let { (media, index) ->
-        PhotoViewer(media, index, onSave = onSavePhoto, onDismiss = { viewer = null })
     }
 }
 

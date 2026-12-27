@@ -1,6 +1,7 @@
-// Reads the feed. Runs at document start in each FeedController's WebView, on a feed page
-// of www.facebook.com, and turns the JSON that page downloads for itself into plain post
-// objects handed to FeedReader.onPosts.
+// Reads Facebook's pages. Runs at document start in the WebViews made by PageReader.kt and
+// turns the JSON a page of www.facebook.com downloads for itself into plain objects: posts
+// for FeedReader.onPosts on a feed page, comments for FeedReader.onComments on the page of
+// a single post.
 //
 // Responses are only read, never altered or re-sent. It has to run before Facebook's own
 // code so that XMLHttpRequest/fetch are wrapped before anything keeps a reference to them.
@@ -13,15 +14,20 @@
 //   story.comet_sections.feedback            reaction_count, comments.total_count
 // The first two levels are read by path; anything deeper is searched by key name, since
 // the nesting below that differs between post types.
+//
+// Comments are found by their type wherever they are. Which fields they carry is from
+// general knowledge of Facebook's data, not from a capture, so each has several fallbacks.
 (function () {
   if (window.__ffwFeed) return;
 
+  // Feeds live at "/" and nowhere else.
+  var ON_FEED = location.pathname === '/';
   var MAX_NODES = 60000;
   var sizes = {};
   var pending = {};
   var pendingTimer = null;
   var samples = [];
-  var stats = { graphql: 0, embedded: 0, parseErrors: 0, stories: 0, ads: 0, failed: 0 };
+  var stats = { graphql: 0, embedded: 0, parseErrors: 0, stories: 0, ads: 0, failed: 0, comments: 0 };
   var seenScripts = new WeakSet();
 
   function isObject(v) { return v !== null && typeof v === 'object'; }
@@ -85,15 +91,42 @@
     return best;
   }
 
+  // The best single file (picture and sound together) a video offers.
+  function videoOf(media) {
+    var best = null;
+    var bestRank = 0;
+    each(media, function (key, value) {
+      var url = null;
+      var rank = 0;
+      if (key === 'progressive_urls' && Array.isArray(value)) {
+        value.forEach(function (option) {
+          var hd = at(option, 'metadata', 'quality') === 'HD';
+          if (option && option.progressive_url && (hd ? 4 : 3) > bestRank) {
+            best = option.progressive_url;
+            bestRank = hd ? 4 : 3;
+          }
+        });
+        return false;
+      }
+      if (/^(playable_url_quality_hd|browser_native_hd_url)$/.test(key)) { url = value; rank = 2; }
+      if (/^(playable_url|browser_native_sd_url)$/.test(key)) { url = value; rank = 1; }
+      if (typeof url === 'string' && rank > bestRank) { best = url; bestRank = rank; }
+      return false;
+    });
+    return best && /^https:/.test(best) ? best : null;
+  }
+
   function mediaIn(attachments) {
     var byId = {};
     var out = [];
     each(attachments, function (key, value) {
-      if (!isObject(value) || !value.id || !/^(Photo|Video)$/.test(value.__typename || '')) return;
+      if (!isObject(value) || !value.id || !/^(Photo|Video|Sticker)$/.test(value.__typename || '')) return;
       var picture = pictureOf(value);
       if (!picture) return;
       var known = byId[value.id];
+      var isVideo = value.__typename === 'Video';
       if (known) {
+        if (isVideo && !known.videoUrl) known.videoUrl = videoOf(value);
         // The same photo shows up several times, at different sizes.
         if (picture.width > known.width) {
           known.uri = picture.uri; known.width = picture.width; known.height = picture.height;
@@ -102,7 +135,7 @@
       }
       byId[value.id] = {
         uri: picture.uri, width: picture.width, height: picture.height,
-        video: value.__typename === 'Video',
+        video: isVideo, videoUrl: isVideo ? videoOf(value) : null,
       };
       out.push(byId[value.id]);
     });
@@ -235,6 +268,133 @@
     }
   }
 
+  // A comment goes by several ids. The number is the one they have in common: it is
+  // legacy_fbid, it ends the decoded "comment:<post>_<number>" and "feedback:<post>_<number>"
+  // ids, and it (or the encoded id) is the comment_id of links.
+  function numberIn(ref) {
+    if (!ref) return null;
+    ref = String(ref);
+    if (/^\d+$/.test(ref)) return ref;
+    try { ref = atob(ref); } catch (e) { /* not encoded */ }
+    var match = /_(\d+)$/.exec(ref);
+    return match ? match[1] : null;
+  }
+
+  function keyOf(comment) {
+    return numberIn(comment.legacy_fbid) || numberIn(comment.id) || String(comment.id || '');
+  }
+
+  // {comment, reply} for a link to a comment, reply being null for a top-level one.
+  function commentLink(url) {
+    try {
+      var params = new URL(url, location.origin).searchParams;
+      var comment = params.get('comment_id');
+      if (!comment) return null;
+      var reply = params.get('reply_comment_id');
+      return { comment: numberIn(comment) || comment, reply: reply ? numberIn(reply) || reply : null };
+    } catch (e) { return null; }
+  }
+
+  function countOf(value) {
+    if (!isObject(value)) return null;
+    var count = [value.count, value.total_count, value.count_reduced].filter(function (c) {
+      return typeof c === 'number' || /^\d+$/.test(c || '');
+    })[0];
+    return count === undefined ? null : Number(count);
+  }
+
+  var sentComments = {};
+  var pendingComments = [];
+  var commentTimer = null;
+
+  function flushComments() {
+    commentTimer = null;
+    var list = pendingComments.map(function (key) { return sentComments[key]; });
+    pendingComments = [];
+    if (list.length) window.FeedReader.onComments(JSON.stringify(list));
+  }
+
+  function isComment(node) {
+    return node.__typename === 'Comment' && isObject(node.author) && !!node.author.name &&
+      ('body' in node || 'preferred_body' in node || 'attachments' in node);
+  }
+
+  function acceptComment(node, parent) {
+    var key = keyOf(node);
+    if (!key) return;
+    if (!sentComments[key]) {
+      stats.comments++;
+      samples.unshift(node);
+      samples.length = Math.min(samples.length, 3);
+    }
+    var direct = node.comment_direct_parent || node.comment_parent;
+    var fromLink = find(node.feedback, function (name, value) {
+      if (typeof value !== 'string' || value.indexOf('reply_comment_id') < 0) return null;
+      var link = commentLink(value);
+      return link && link.reply === key ? link.comment : null;
+    });
+    var parentKey = (direct && keyOf(direct)) || fromLink || parent;
+    var attachments = node.attachments || [];
+    var media = mediaIn(attachments);
+    var feedback = node.feedback || {};
+    var fresh = {
+      id: key,
+      parent: parentKey && parentKey !== key ? parentKey : null,
+      author: node.author.name,
+      authorPicture: find(node.author, function (name, value) {
+        return /^profile_picture/.test(name) && isObject(value) && value.uri ? value.uri : null;
+      }),
+      text: at(node, 'body', 'text') || at(node, 'preferred_body', 'text') || '',
+      media: media,
+      link: media.length ? null : linkIn(attachments),
+      time: node.created_time || find(node.comment_action_links, function (name, value) {
+        return name === 'created_time' && typeof value === 'number' ? value : null;
+      }),
+      reactions: countOf(feedback.reactors) || countOf(feedback.unified_reactors) ||
+        countOf(feedback.reaction_count),
+      replies: countOf(feedback.replies_fields) || countOf(feedback.replies_connection) ||
+        (typeof feedback.total_reply_count === 'number' ? feedback.total_reply_count : null),
+    };
+    // A thinner copy must not take away what a fuller one brought.
+    var known = sentComments[key];
+    if (known) {
+      Object.keys(fresh).forEach(function (name) {
+        var value = fresh[name];
+        if (value === null || value === '' || (Array.isArray(value) && !value.length)) fresh[name] = known[name];
+      });
+      if (JSON.stringify(known) === JSON.stringify(fresh)) return;
+    }
+    sentComments[key] = fresh;
+    if (pendingComments.indexOf(key) < 0) pendingComments.push(key);
+    if (!commentTimer) commentTimer = setTimeout(flushComments, 100);
+  }
+
+  // Unlike posts, comments nest: replies sit inside the comment they answer, or arrive
+  // later under that comment's Feedback object.
+  function collectComments(root) {
+    var stack = [[root, null]];
+    while (stack.length) {
+      var item = stack.pop();
+      var node = item[0];
+      var parent = item[1];
+      if (isComment(node)) {
+        safely(function () { acceptComment(node, parent); });
+        parent = keyOf(node);
+      } else if (isObject(node.replies_connection) && node.id) {
+        parent = numberIn(node.id) || parent;
+      }
+      var keys = Object.keys(node);
+      for (var k = keys.length - 1; k >= 0; k--) {
+        if (/^comment_(direct_)?parent$/.test(keys[k])) continue;
+        if (isObject(node[keys[k]])) stack.push([node[keys[k]], parent]);
+      }
+    }
+  }
+
+  function read(root) {
+    if (ON_FEED) collect(root); else collectComments(root);
+  }
+
   // A streamed response is several JSON documents, one per line.
   function ingest(text) {
     text = text.replace(/^for\s*\(;;\);/, '');
@@ -247,7 +407,7 @@
         try { parts.push(JSON.parse(line)); } catch (e2) { stats.parseErrors++; }
       });
     }
-    parts.forEach(function (part) { if (isObject(part)) collect(part); });
+    parts.forEach(function (part) { if (isObject(part)) read(part); });
   }
 
   function safely(fn) {
@@ -264,7 +424,7 @@
         safely(function () {
           stats.graphql++;
           if (xhr.responseType === '' || xhr.responseType === 'text') ingest(xhr.responseText);
-          else if (xhr.responseType === 'json' && isObject(xhr.response)) collect(xhr.response);
+          else if (xhr.responseType === 'json' && isObject(xhr.response)) read(xhr.response);
         });
       });
     }
@@ -289,7 +449,7 @@
       if (seenScripts.has(scripts[i])) continue;
       seenScripts.add(scripts[i]);
       var text = scripts[i].textContent || '';
-      if (text.indexOf('post_id') < 0) continue;
+      if (text.indexOf(ON_FEED ? 'post_id' : '"Comment"') < 0) continue;
       stats.embedded++;
       ingest(text);
     }
@@ -329,7 +489,85 @@
     return lines.join('\n');
   }
 
+  // Further comments come only when Facebook's own "view more" is pressed. These have to
+  // name exactly that: the buttons next to them like, answer and report.
+  var ASKS_TO_SEE = /^(view|see|show|load|δείτε|δες|προβολή|εμφάνιση)\s/i;
+  var NAMES_COMMENTS = /comment|σχόλι|σχολί/i;
+  var NAMES_REPLIES = /repl(y|ies)|απ[αά]ντ[ηή]σ/i;
+  var COUNTS_REPLIES = /(^|·\s*)\d+\s+(repl(y|ies)|απ[αά]ντ[ηή]σ)\S*$/i;
+
+  function buttonText(button) { return (button.textContent || '').replace(/\s+/g, ' ').trim(); }
+
+  function asksForComments(text) {
+    return text.length < 80 && ASKS_TO_SEE.test(text) && NAMES_COMMENTS.test(text);
+  }
+
+  function asksForReplies(text) {
+    return text.length < 120 && ((ASKS_TO_SEE.test(text) && NAMES_REPLIES.test(text)) || COUNTS_REPLIES.test(text));
+  }
+
+  function buttonsIn(root, wanted) {
+    return Array.prototype.filter.call(root.querySelectorAll('[role="button"]:not(a[href])'), function (button) {
+      return wanted(buttonText(button));
+    });
+  }
+
+  // The comment orders, by the start of their names. The default one leaves comments out.
+  var ORDERS = {
+    relevant: /^(most relevant|top comments|πιο σχετικ|κορυφαία)/i,
+    newest: /^(newest|most recent|πιο πρόσφατ|νεότερ|πιο νέ)/i,
+    all: /^(all comments|όλα τα σχόλια)/i,
+  };
+
+  function orderButton() {
+    return buttonsIn(document, function (text) {
+      return text.length < 30 && Object.keys(ORDERS).some(function (name) { return ORDERS[name].test(text); });
+    })[0];
+  }
+
+  function pickOrder(name, attemptsLeft) {
+    var items = Array.prototype.slice.call(document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]'));
+    var wanted = items.filter(function (item) { return ORDERS[name].test(buttonText(item)); })[0];
+    if (wanted) wanted.click();
+    else if (attemptsLeft > 0) setTimeout(function () { pickOrder(name, attemptsLeft - 1); }, 100);
+  }
+
   window.__ffwFeed = {
+    // "done" once the page is in that order; otherwise ask again a little later.
+    order: function (name) {
+      var button = orderButton();
+      if (!button) return 'no button';
+      if (ORDERS[name].test(buttonText(button))) return 'done';
+      if (!document.querySelector('[role="menu"]')) button.click();
+      pickOrder(name, 8);
+      return 'switching';
+    },
+    moreComments: function () {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      var buttons = buttonsIn(document, asksForComments);
+      if (buttons.length) buttons[buttons.length - 1].click();
+    },
+    // Climbs from the comment until something around it holds its "view replies" button,
+    // giving up before reaching anything that belongs to another comment as well.
+    replies: function (id) {
+      var links = document.querySelectorAll('a[href*="comment_id="]');
+      for (var i = 0; i < links.length; i++) {
+        var link = commentLink(links[i].href);
+        if (!link || link.comment !== id) continue;
+        for (var node = links[i].parentElement; node && node !== document.body; node = node.parentElement) {
+          var foreign = Array.prototype.some.call(node.querySelectorAll('a[href*="comment_id="]'), function (other) {
+            var target = commentLink(other.href);
+            return target && target.comment !== id;
+          });
+          if (foreign) break;
+          var buttons = buttonsIn(node, asksForReplies);
+          if (buttons.length) {
+            buttons.forEach(function (button) { button.click(); });
+            return;
+          }
+        }
+      }
+    },
     // Facebook loads the next batch when the end of the page comes into view. Stepping
     // back first makes that happen again even when the page is already at its end.
     more: function () {
@@ -338,7 +576,10 @@
     },
     diagnose: function () {
       return 'location: ' + location.origin + location.pathname + '\ntitle: ' + document.title +
-        '\nstats: ' + JSON.stringify(stats) + '\n\n' + samples.map(skeleton).join('\n\n=====\n\n');
+        '\nstats: ' + JSON.stringify(stats) +
+        (ON_FEED ? '' : '\nbuttons: ' + JSON.stringify(buttonsIn(document, function (text) {
+          return text.length > 0 && text.length < 60;
+        }).slice(0, 60).map(buttonText))) + '\n\n' + samples.map(skeleton).join('\n\n=====\n\n');
     },
   };
 })();

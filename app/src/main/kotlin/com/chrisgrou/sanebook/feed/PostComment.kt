@@ -1,0 +1,81 @@
+package com.chrisgrou.sanebook.feed
+
+import androidx.compose.runtime.Immutable
+import org.json.JSONArray
+
+@Immutable
+data class PostComment(
+    val id: String,
+    /** The comment this one answers; null for one on the post itself. */
+    val parentId: String?,
+    /** Its text, pictures and author, in the same shape as a post's. */
+    val body: PostBody,
+    val timeSeconds: Long,
+    val reactions: Int?,
+    val replies: Int?,
+)
+
+/** A comment in its place in the discussion. */
+@Immutable
+data class CommentRow(
+    val comment: PostComment,
+    val depth: Int,
+    /** Replies Facebook says exist that haven't been loaded; only on top-level comments,
+     *  for the whole discussion under them. */
+    val hiddenReplies: Int,
+)
+
+enum class CommentSort(val label: String, val readerName: String) {
+    /** Facebook's ranking. "All" because its default, "Most relevant", leaves some out. */
+    Top("Κορυφαία", "all"),
+    Recent("Πρόσφατα", "newest"),
+}
+
+fun parseComments(json: String): List<PostComment> {
+    val array = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+    return (0 until array.length()).mapNotNull { index ->
+        runCatching {
+            val item = array.getJSONObject(index)
+            PostComment(
+                id = item.getString("id"),
+                parentId = item.text("parent"),
+                body = parseBody(item),
+                timeSeconds = item.optLong("time", 0L),
+                reactions = item.count("reactions"),
+                replies = item.count("replies"),
+            )
+        }.getOrNull()
+    }
+}
+
+/** Every comment followed by its replies. [comments] is in the order they arrived, which
+ *  for top-level ones is Facebook's ranking; replies always read oldest first. */
+fun arrange(comments: Collection<PostComment>, sort: CommentSort): List<CommentRow> {
+    val ids = comments.mapTo(HashSet()) { it.id }
+    val children = comments.filter { it.parentId in ids }.groupBy { it.parentId }
+    // A reply whose parent never arrived still shows, on its own.
+    val top = comments.filter { it.parentId !in ids }
+    val placed = HashSet<String>()
+    val rows = mutableListOf<CommentRow>()
+
+    fun addReplies(parent: PostComment, depth: Int): Int {
+        var hiddenBelow = 0
+        val start = rows.size
+        children[parent.id].orEmpty().sortedBy { it.timeSeconds }.forEach { reply ->
+            if (!placed.add(reply.id)) return@forEach
+            rows += CommentRow(reply, depth, 0)
+            hiddenBelow += addReplies(reply, depth + 1)
+        }
+        // Facebook's count may or may not include replies to replies.
+        return maxOf(hiddenBelow, (parent.replies ?: 0) - (rows.size - start))
+    }
+
+    (if (sort == CommentSort.Recent) top.sortedByDescending { it.timeSeconds } else top).forEach { comment ->
+        if (!placed.add(comment.id)) return@forEach
+        val index = rows.size
+        rows += CommentRow(comment, 0, 0)
+        val hidden = addReplies(comment, 1)
+        if (hidden > 0) rows[index] = rows[index].copy(hiddenReplies = hidden)
+    }
+    return rows
+}

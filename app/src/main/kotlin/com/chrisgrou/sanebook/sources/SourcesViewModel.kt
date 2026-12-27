@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.AndroidViewModel
@@ -17,6 +18,10 @@ import kotlinx.coroutines.launch
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 private val SOURCES_KEY = stringSetPreferencesKey("sources")
 private val HIDE_REACTIONS_KEY = booleanPreferencesKey("hide_reactions")
+
+private val THEME_KEY = stringPreferencesKey("theme")
+
+enum class ThemeChoice(val label: String) { System("Όπως το κινητό"), Light("Φωτεινό"), Dark("Σκούρο") }
 
 private val WHITESPACE = Regex("\\s+")
 
@@ -43,6 +48,14 @@ class SourcesViewModel(application: Application) : AndroidViewModel(application)
 
     val hideReactions: StateFlow<Boolean> = store.data.map { it[HIDE_REACTIONS_KEY] ?: false }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val theme: StateFlow<ThemeChoice> = store.data
+        .map { saved -> ThemeChoice.entries.find { it.name == saved[THEME_KEY] } ?: ThemeChoice.System }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeChoice.System)
+
+    fun setTheme(theme: ThemeChoice) {
+        viewModelScope.launch { store.edit { it[THEME_KEY] = theme.name } }
+    }
 
     fun add(names: List<String>) = update { current ->
         names.map { it.trim() }.filter { it.isNotEmpty() }

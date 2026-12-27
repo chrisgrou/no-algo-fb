@@ -7,7 +7,14 @@ import org.json.JSONObject
 private val WHITESPACE = Regex("\\s+")
 
 @Immutable
-data class FeedMedia(val uri: String, val width: Int, val height: Int, val isVideo: Boolean)
+data class FeedMedia(
+    val uri: String,
+    val width: Int,
+    val height: Int,
+    val isVideo: Boolean,
+    /** Null when the post came without one; [uri] is always the still picture. */
+    val videoUrl: String?,
+)
 
 @Immutable
 data class FeedLink(val url: String, val title: String?, val image: String?)
@@ -60,7 +67,7 @@ private fun parsePost(json: JSONObject) = FeedPost(
     shared = json.optJSONObject("shared")?.let(::parseBody),
 )
 
-private fun parseBody(json: JSONObject): PostBody {
+fun parseBody(json: JSONObject): PostBody {
     val media = json.optJSONArray("media") ?: JSONArray()
     return PostBody(
         author = json.text("author"),
@@ -73,6 +80,7 @@ private fun parseBody(json: JSONObject): PostBody {
                 width = item.optInt("width"),
                 height = item.optInt("height"),
                 isVideo = item.optBoolean("video"),
+                videoUrl = item.text("videoUrl"),
             )
         },
         link = json.optJSONObject("link")?.let {
@@ -82,7 +90,7 @@ private fun parseBody(json: JSONObject): PostBody {
 }
 
 // optString would turn a JSON null into the text "null".
-private fun JSONObject.text(key: String): String? =
+fun JSONObject.text(key: String): String? =
     if (isNull(key)) null else getString(key).ifBlank { null }
 
-private fun JSONObject.count(key: String): Int? = if (isNull(key)) null else getInt(key)
+fun JSONObject.count(key: String): Int? = if (isNull(key)) null else getInt(key)

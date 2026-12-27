@@ -46,10 +46,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.chrisgrou.sanebook.web.isFacebook
@@ -58,24 +60,24 @@ import com.chrisgrou.sanebook.web.openExternally
 private const val COLLAPSED_LINES = 8
 private const val URL_TAG = "url"
 
-/** One post. Tapping anything that isn't a photo, a link or "more" opens it on Facebook. */
+/** One post. Tapping anything that isn't a picture, a link or "more" opens it, unless
+ *  [onOpen] is null: then it is the one already open, and has no source button either. */
 @Composable
 fun PostItem(
     post: FeedPost,
-    isSource: Boolean,
     showReactions: Boolean,
-    onAddSource: () -> Unit,
-    onRemoveSource: () -> Unit,
-    onOpen: () -> Unit,
-    onOpenPost: (String) -> Unit,
-    onOpenPhoto: (List<FeedMedia>, Int) -> Unit,
+    onOpen: (() -> Unit)?,
+    onOpenLink: (String) -> Unit,
+    onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
+    fullText: Boolean = false,
+    sourceAction: @Composable () -> Unit = {},
 ) {
     Column(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 14.dp),
+        Modifier.fillMaxWidth().clickable(enabled = onOpen != null) { onOpen?.invoke() }.padding(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        PostHeader(post, isSource, onAddSource, onRemoveSource)
-        BodyContent(post.body, onOpen, onOpenPost, onOpenPhoto)
+        PostHeader(post, sourceAction)
+        BodyContent(post.body, fullText, onOpen, onOpenLink, onOpenMedia)
         post.shared?.let { shared ->
             Column(
                 Modifier
@@ -93,7 +95,7 @@ fun PostItem(
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
-                BodyContent(shared, onOpen, onOpenPost, onOpenPhoto)
+                BodyContent(shared, fullText, onOpen, onOpenLink, onOpenMedia)
             }
         }
         PostFooter(post, showReactions)
@@ -101,12 +103,7 @@ fun PostItem(
 }
 
 @Composable
-private fun PostHeader(
-    post: FeedPost,
-    isSource: Boolean,
-    onAddSource: () -> Unit,
-    onRemoveSource: () -> Unit,
-) {
+private fun PostHeader(post: FeedPost, sourceAction: @Composable () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -126,32 +123,21 @@ private fun PostHeader(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val time = remember(post.timeSeconds) {
-                if (post.timeSeconds == 0L) {
-                    null
-                } else {
-                    DateUtils.getRelativeTimeSpanString(
-                        post.timeSeconds * 1000,
-                        System.currentTimeMillis(),
-                        DateUtils.MINUTE_IN_MILLIS,
-                    ).toString()
-                }
-            }
             Text(
-                listOfNotNull(post.body.author.takeIf { post.group != null }, time).joinToString(" · "),
+                listOfNotNull(post.body.author.takeIf { post.group != null }, relativeTime(post.timeSeconds)).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        SourceAction(post.source, isSource, onAddSource, onRemoveSource)
+        sourceAction()
     }
 }
 
 /** A visible button to let a source in, a quieter menu to take one out. */
 @Composable
-private fun SourceAction(source: String, isSource: Boolean, onAdd: () -> Unit, onRemove: () -> Unit) {
+fun SourceAction(source: String, isSource: Boolean, onAdd: () -> Unit, onRemove: () -> Unit) {
     if (!isSource) {
         FilledTonalButton(onClick = onAdd, contentPadding = PaddingValues(start = 10.dp, end = 14.dp)) {
             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -180,10 +166,24 @@ private fun SourceAction(source: String, isSource: Boolean, onAdd: () -> Unit, o
     }
 }
 
+/** Null when the time isn't known. */
 @Composable
-private fun Avatar(name: String, picture: String?, shape: Shape) {
+fun relativeTime(seconds: Long): String? = remember(seconds) {
+    if (seconds == 0L) {
+        null
+    } else {
+        DateUtils.getRelativeTimeSpanString(
+            seconds * 1000,
+            System.currentTimeMillis(),
+            DateUtils.MINUTE_IN_MILLIS,
+        ).toString()
+    }
+}
+
+@Composable
+fun Avatar(name: String, picture: String?, shape: Shape, size: Dp = 42.dp) {
     Box(
-        Modifier.size(42.dp).clip(shape).background(MaterialTheme.colorScheme.secondaryContainer),
+        Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         // Stays visible underneath when there is no picture or it doesn't load.
@@ -206,44 +206,52 @@ private fun Avatar(name: String, picture: String?, shape: Shape) {
 @Composable
 private fun BodyContent(
     body: PostBody,
-    onOpen: () -> Unit,
-    onOpenPost: (String) -> Unit,
-    onOpenPhoto: (List<FeedMedia>, Int) -> Unit,
+    fullText: Boolean,
+    onOpen: (() -> Unit)?,
+    onOpenLink: (String) -> Unit,
+    onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
 ) {
-    if (body.text.isNotBlank()) PostText(body.text, onOpen, onOpenPost)
-    if (body.media.isNotEmpty()) {
-        MediaBlock(body.media) { tapped ->
-            if (tapped.isVideo) {
-                onOpen()
-            } else {
-                val photos = body.media.filter { !it.isVideo }
-                onOpenPhoto(photos, photos.indexOf(tapped))
-            }
-        }
+    if (body.text.isNotBlank()) {
+        PostText(
+            body.text,
+            style = MaterialTheme.typography.bodyLarge,
+            collapsedLines = if (fullText) Int.MAX_VALUE else COLLAPSED_LINES,
+            onOpen = onOpen,
+            onOpenLink = onOpenLink,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
     }
-    body.link?.let { LinkCard(it) }
+    if (body.media.isNotEmpty()) MediaBlock(body.media) { onOpenMedia(body.media, it) }
+    body.link?.let { LinkCard(it, Modifier.padding(horizontal = 16.dp)) }
 }
 
 @Composable
-private fun PostText(text: String, onOpen: () -> Unit, onOpenPost: (String) -> Unit) {
+fun PostText(
+    text: String,
+    style: TextStyle,
+    collapsedLines: Int,
+    onOpen: (() -> Unit)?,
+    onOpenLink: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val linkColor = MaterialTheme.colorScheme.primary
     val annotated = remember(text, linkColor) { withLinks(text, linkColor) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var truncated by remember { mutableStateOf(false) }
 
-    Column(Modifier.padding(horizontal = 16.dp)) {
+    Column(modifier) {
         ClickableText(
             text = annotated,
-            style = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-            maxLines = if (expanded) Int.MAX_VALUE else COLLAPSED_LINES,
+            style = style.copy(color = MaterialTheme.colorScheme.onSurface),
+            maxLines = if (expanded) Int.MAX_VALUE else collapsedLines,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { if (!expanded) truncated = it.hasVisualOverflow },
             onClick = { offset ->
                 val url = annotated.getStringAnnotations(URL_TAG, offset, offset).firstOrNull()?.item
                 when {
-                    url == null -> onOpen()
-                    isFacebook(Uri.parse(url)) -> onOpenPost(url)
+                    url == null -> onOpen?.invoke()
+                    isFacebook(Uri.parse(url)) -> onOpenLink(url)
                     else -> openExternally(context, Uri.parse(url))
                 }
             },
@@ -258,7 +266,7 @@ private fun PostText(text: String, onOpen: () -> Unit, onOpenPost: (String) -> U
 
 /** One photo as it is (within reason); several as a big one over a row of small ones. */
 @Composable
-private fun MediaBlock(media: List<FeedMedia>, onTap: (FeedMedia) -> Unit) {
+fun MediaBlock(media: List<FeedMedia>, onTap: (FeedMedia) -> Unit) {
     val first = media.first()
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         val ratio = if (first.width > 0 && first.height > 0) first.width.toFloat() / first.height else 1.4f
@@ -321,11 +329,10 @@ private fun MediaTile(
 }
 
 @Composable
-private fun LinkCard(link: FeedLink) {
+fun LinkCard(link: FeedLink, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Column(
-        Modifier
-            .padding(horizontal = 16.dp)
+        modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))

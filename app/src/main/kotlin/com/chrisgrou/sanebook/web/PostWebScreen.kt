@@ -26,8 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 
 /**
- * One post on Facebook's own page, for what the feed doesn't do itself: comments,
- * reactions, video.
+ * One of Facebook's own pages, for what the app doesn't do itself: liking and commenting.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,11 +60,11 @@ fun PostWebScreen(url: String, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Δημοσίευση") },
+                title = { Text("Facebook") },
                 navigationIcon = {
-                    // Always straight to the feed, however deep the page was browsed.
+                    // Always straight out, however deep the page was browsed.
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Πίσω στο feed")
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Πίσω")
                     }
                 },
             )
