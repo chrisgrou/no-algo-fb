@@ -1,20 +1,28 @@
 package com.chrisgrou.sanebook.feed
 
 import androidx.activity.compose.BackHandler
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import kotlin.math.roundToInt
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,12 +31,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.ui.draw.alpha
@@ -364,21 +370,32 @@ internal fun CommentItem(
     val openAuthor = Modifier.clickable(enabled = author != null) { author?.let(onOpenSource) }
     val depth = row.depth.coerceAtMost(MAX_INDENT)
     val line = MaterialTheme.colorScheme.outlineVariant
-    // Sliding a comment to the right answers it.
+    // Sliding a comment to the right by its picture answers it. Only from there: anywhere
+    // else it got in the way of scrolling.
     var slid by remember { mutableFloatStateOf(0f) }
     val reply by rememberUpdatedState(onReply)
+    val haptics = LocalHapticFeedback.current
     val far = with(LocalDensity.current) { 56.dp.toPx() }
+    val pictureEnd = with(LocalDensity.current) { (18.dp + 28.dp * depth + 40.dp).toPx() }
     Row(
         Modifier
             .fillMaxWidth()
-            .pointerInput(comment.id) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        if (slid >= far) reply()
-                        slid = 0f
-                    },
-                    onDragCancel = { slid = 0f },
-                ) { _, amount -> slid = (slid + amount).coerceIn(0f, far * 1.3f) }
+            // Listened to here and not on the picture, which moves away under the finger.
+            .pointerInput(comment.id, pictureEnd) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (down.position.x > pictureEnd) return@awaitEachGesture
+                    val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                        ?: return@awaitEachGesture
+                    val finished = horizontalDrag(start.id) { change ->
+                        val next = (slid + change.positionChange().x).coerceIn(0f, far * 1.3f)
+                        if (slid < far && next >= far) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        slid = next
+                        change.consume()
+                    }
+                    if (finished && slid >= far) reply()
+                    slid = 0f
+                }
             }
             .offset { IntOffset(slid.roundToInt(), 0) }
             .pressable(onTap = null, onHold = onHold)

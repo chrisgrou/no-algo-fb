@@ -1251,42 +1251,104 @@
     })[0];
   }
 
+  var EDIT_ENTRY = /^(edit|edit comment|επεξεργασία|επεξεργασία σχολίου)$/i;
+  var DELETE_ENTRY = /^(delete|delete comment|διαγραφή|διαγραφή σχολίου)$/i;
+
+  // The open menus, however marked: what holds their entries.
+  function openMenus() {
+    var menus = all(document, '[role="menu"]').filter(shown);
+    if (menus.length) return menus;
+    var holders = [];
+    all(document, '[role="menuitem"]').filter(shown).forEach(function (item) {
+      var holder = item.closest('[role="dialog"]') || item.parentElement;
+      if (holders.indexOf(holder) < 0) holders.push(holder);
+    });
+    return holders;
+  }
+
+  // The one entry of the open menus called that. Not only by its role: a capture showed
+  // "Report comment" as the only entry marked as one, under a button offering all three.
+  function entry(name) {
+    var found = [];
+    openMenus().forEach(function (menu) {
+      all(menu, '*').forEach(function (element) {
+        if (!shown(element) || !name.test(labelOf(element))) return;
+        if (Array.prototype.some.call(element.children, function (child) { return name.test(labelOf(child)); })) return;
+        var target = element.closest('[role="menuitem"], [role="button"], a, [tabindex]');
+        if (!target || !menu.contains(target)) target = element;
+        if (found.indexOf(target) < 0) found.push(target);
+      });
+    });
+    return found.length === 1 ? found[0] : null;
+  }
+
+  function noteMenus() {
+    safely(function () {
+      openMenus().forEach(function (menu) {
+        note('menu: ' + all(menu, '*').filter(function (e) {
+          return e.getAttribute('role') || e.getAttribute('aria-label') || (!e.children.length && buttonText(e));
+        }).slice(0, 40).map(function (e) {
+          return e.tagName + '/' + (e.getAttribute('role') || '') + (shown(e) ? '' : '/hidden') + ' "' + labelOf(e).slice(0, 40) + '"';
+        }).join(' ; '));
+      });
+      if (!openMenus().length) note('no menu open');
+    });
+  }
+
+  // Opens the menu of one's own comment and waits for an entry. A press on the button of a
+  // menu that is open already closes it, so one left open is put away first.
+  function fromOwnMenu(key, name, then, stop) {
+    waitFor(function () { return ownMenu(key); }, 20000, function (button) {
+      var left = openMenus().length > 0;
+      if (closePicker() || left) dismiss();
+      setTimeout(function () {
+        safely(function () {
+          var again = false;
+          if (openMenus().length) { note('a menu stays open'); press(button); again = true; }
+          press(button);
+          var pressedAt = Date.now();
+          waitFor(function () {
+            if (!again && !openMenus().length && Date.now() - pressedAt > 3000) { again = true; press(button); }
+            return entry(name);
+          }, 15000, then, function () { noteMenus(); stop('menu'); });
+        });
+      }, left ? 700 : 300);
+    }, function () { action = 'failed:button'; }, lookFor(key));
+  }
+
+  function dismiss() {
+    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown',
+      { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true }));
+  }
+
   // Deleting one's own comment: its own menu's "Delete", then "Delete" in the one dialog
   // that opens to ask. Those two names are not from a capture; anything else stops it.
   function remove(key) {
     note('remove ' + key);
-    var DELETE = /^(delete|διαγραφή)$/i;
     var stop = function (why) {
-      safely(function () {
-        note('sees: ' + all(document, '[role="menuitem"], [role="dialog"] [role="button"]').filter(shown).map(labelOf).slice(0, 30).join(' | '));
-        (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
-      });
+      note('dialogs: ' + all(document, '[role="dialog"] [role="button"], [role="alertdialog"] [role="button"]')
+        .filter(function (b) { return shown(b) && !inPicker(b) && !isInComment(b); }).map(labelOf).slice(0, 20).join(' | '));
+      safely(dismiss);
       action = 'failed:' + why;
     };
-    waitFor(function () { return ownMenu(key); }, 12000, function (menu) {
-      press(menu);
+    var before = null;
+    fromOwnMenu(key, DELETE_ENTRY, function (item) {
+      before = new Set(all(document, '[role="dialog"], [role="alertdialog"]'));
+      noteMenus();
+      press(item);
       waitFor(function () {
-        var items = all(document, '[role="menuitem"]').filter(function (item) { return shown(item) && DELETE.test(labelOf(item)); });
-        return items.length === 1 ? items[0] : null;
-      }, 6000, function (item) {
-        var before = new Set(all(document, '[role="dialog"], [role="alertdialog"]'));
-        press(item);
-        waitFor(function () {
-          var asked = all(document, '[role="dialog"], [role="alertdialog"]').filter(function (dialog) {
-            return !before.has(dialog) && shown(dialog);
+        var sure = [];
+        all(document, '[role="dialog"], [role="alertdialog"]').forEach(function (dialog) {
+          if (before.has(dialog) || !shown(dialog)) return;
+          all(dialog, '[role="button"]').forEach(function (button) {
+            if (shown(button) && DELETE_ENTRY.test(labelOf(button)) && sure.indexOf(button) < 0) sure.push(button);
           });
-          var sure = new Set();
-          asked.forEach(function (dialog) {
-            all(dialog, '[role="button"]').forEach(function (button) {
-              if (shown(button) && DELETE.test(labelOf(button))) sure.add(button);
-            });
-          });
-          return sure.size === 1 ? Array.from(sure)[0] : null;
-        }, 6000, function (button) {
-          confirm('remove', function () { press(button); }, 15000, function () { return !articleOf(key); });
-        }, function () { stop('dialog'); });
-      }, function () { stop('menu'); });
-    }, function () { action = 'failed:button'; }, lookFor(key));
+        });
+        return sure.length === 1 ? sure[0] : null;
+      }, 8000, function (button) {
+        confirm('remove', function () { press(button); }, 15000, function () { return !articleOf(key); });
+      }, function () { stop('dialog'); });
+    }, stop);
   }
 
   // Changing one's own comment. The names of the menu's entry and of the box are not from a
@@ -1302,38 +1364,30 @@
       });
       action = 'failed:' + why;
     };
-    waitFor(function () { return ownMenu(key); }, 12000, function (menu) {
-      var boxesBefore = new Set(boxes());
-      press(menu);
+    var boxesBefore = null;
+    fromOwnMenu(key, EDIT_ENTRY, function (item) {
+      boxesBefore = new Set(boxes());
+      noteMenus();
+      press(item);
       waitFor(function () {
-        return all(document, '[role="menuitem"]').filter(function (item) {
-          return shown(item) && /^(edit|επεξεργασία)$/i.test(labelOf(item));
+        return boxes().filter(function (candidate) {
+          return !boxesBefore.has(candidate) && squeezed(candidate.textContent) === squeezed(was);
         })[0];
-      }, 6000, function (item) {
-        press(item);
-        waitFor(function () {
-          return boxes().filter(function (candidate) {
-            return !boxesBefore.has(candidate) && squeezed(candidate.textContent) === squeezed(was);
-          })[0];
-        }, 6000, function (found) {
-          box = found;
-          retype(box, text, giveUp, function () {
-            confirm('edit', function () {
-              box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
-            }, 15000, function () {
-              var now = articleOf(key);
-              return !shown(box) && !!now && squeezed(now.textContent).indexOf(squeezed(text)) >= 0;
-            });
+      }, 8000, function (found) {
+        box = found;
+        retype(box, text, giveUp, function () {
+          confirm('edit', function () {
+            box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+          }, 15000, function () {
+            var now = articleOf(key);
+            return !shown(box) && !!now && squeezed(now.textContent).indexOf(squeezed(text)) >= 0;
           });
-        }, function () {
-          note('boxes: ' + boxes().map(boxLabel).join(' | '));
-          giveUp('box');
         });
       }, function () {
-        note('menu: ' + all(document, '[role="menuitem"]').filter(shown).map(labelOf).join(' | '));
-        giveUp('menu');
+        note('boxes: ' + boxes().map(boxLabel).join(' | '));
+        giveUp('box');
       });
-    }, function () { action = 'failed:button'; }, lookFor(key));
+    }, giveUp);
   }
 
   function retype(box, text, giveUp, then) {
