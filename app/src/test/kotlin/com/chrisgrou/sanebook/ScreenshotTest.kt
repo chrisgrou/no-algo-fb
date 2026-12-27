@@ -101,7 +101,7 @@ class ScreenshotTest {
     @Composable
     private fun Feed(layout: FeedLayout) {
         Column {
-            FeedTopBar(FeedView.Following, layout, {}, {}, {}, {}, {})
+            FeedTopBar(FeedView.Following, layout, {}, {}, {}, {}, {}, unread = 1)
             posts.forEach { post ->
                 PostItem(
                     post = post,
@@ -129,7 +129,7 @@ class ScreenshotTest {
     @Test
     fun held() = shoot("held") {
         Column {
-            FeedTopBar(FeedView.Following, FeedLayout.Large, {}, {}, {}, {}, {})
+            FeedTopBar(FeedView.Following, FeedLayout.Large, {}, {}, {}, {}, {}, unread = 120)
             Box {
                 PostItem(posts[0], onOpen = {}, onOpenLink = {}, onOpenMedia = { _, _ -> }, onOpenSource = {})
                 PostActions(posts[0], {}, {}, {}, {}, {})

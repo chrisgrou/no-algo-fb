@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -295,18 +294,17 @@ internal fun FeedTopBar(
             IconButton(onClick = onSearch) {
                 Icon(Icons.Outlined.Search, contentDescription = "Αναζήτηση")
             }
-            IconButton(onClick = onNotifications) {
-                BadgedBox(
-                    badge = {
-                        if (unread > 0) {
-                            Badge(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ) { Text(if (unread > 99) "99+" else "$unread") }
-                        }
-                    },
-                ) {
+            // Beside the button and not in it: buttons cut off what leaves their circle.
+            Box {
+                IconButton(onClick = onNotifications) {
                     Icon(Icons.Outlined.Notifications, contentDescription = "Ειδοποιήσεις")
+                }
+                if (unread > 0) {
+                    Badge(
+                        Modifier.align(Alignment.TopStart).padding(start = 25.dp, top = 5.dp),
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) { Text(if (unread > 99) "99+" else "$unread") }
                 }
             }
             IconButton(onClick = onSettings) {
