@@ -31,6 +31,7 @@ private const val POLL_MS = 200L
 private const val SETTLE_MS = 1_000L
 private const val ORDER_ATTEMPTS = 6
 private const val TOUCH_MS = 60L
+private const val SENT_SHOWS_MS = 7_500L
 private const val PROBE_MS = 2_500L
 private const val ACTION_PAGE_TIMEOUT_MS = 25_000L
 private const val ACTION_TIMEOUT_MS = 60_000L
@@ -328,6 +329,22 @@ class CommentsController(context: Context, initialPost: FeedPost, initialSort: C
         val old = comments[id] ?: return
         comments[id] = old.copy(body = old.body.copy(text = text, textLinks = emptyList()))
         rows = arrange(ofPost(comments.values, post.id), sort)
+    }
+
+    /**
+     * Called once a comment was sent: counts it, and has the page loaded anew in case it
+     * doesn't bring the comment by itself.
+     */
+    fun expectSent(text: String, reload: () -> Unit) {
+        post = post.copy(comments = (post.comments ?: 0) + 1)
+        val wanted = text.filterNot { it.isWhitespace() }
+        scope.launch {
+            delay(SENT_SHOWS_MS)
+            val shown = comments.values.any {
+                it.mine && it.body.text.filterNot { char -> char.isWhitespace() }.endsWith(wanted)
+            }
+            if (!shown) reload()
+        }
     }
 
     /** Takes a deleted comment away, with the replies that went with it. */

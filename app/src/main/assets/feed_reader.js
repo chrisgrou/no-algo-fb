@@ -542,8 +542,14 @@
     if (post.author) window.FeedReader.onPosts(JSON.stringify([post]));
   }
 
+  // Who is signed in, as "current_actor" says (from a capture).
+  var viewer = null;
+
   function noteStories(root) {
     each(root, function (key, value) {
+      if (!viewer && key === 'current_actor' && isObject(value) && value.name) {
+        viewer = { name: value.name, picture: at(value, 'profile_picture_depth_0', 'uri') };
+      }
       if (isObject(value) && value.__typename === 'Story' && value.post_id) {
         safely(function () {
           seenStories[value.post_id] = feedbackTarget(value) || seenStories[value.post_id] || null;
@@ -977,13 +983,16 @@
 
   // Presses something and waits for Facebook to answer the request that follows. Failing
   // that, [shows] may tell from the page itself, which takes back what was refused.
-  function confirm(kind, act, timeoutMs, shows) {
+  function confirm(kind, act, timeoutMs, shows, after) {
     var before = { ok: answers[kind].ok, failed: answers[kind].failed };
     act();
     waitFor(function () {
       if (answers[kind].failed > before.failed) return 'failed:refused';
       return answers[kind].ok > before.ok ? 'done' : null;
-    }, timeoutMs, function (result) { action = result; }, function () {
+    }, timeoutMs, function (result) {
+      action = result;
+      if (result === 'done' && after) after();
+    }, function () {
       var seen = false;
       safely(function () { seen = !!shows && shows(); });
       note('no answer; page shows it: ' + seen);
@@ -1159,7 +1168,33 @@
 
   function squeezed(text) { return String(text).replace(/\s+/g, ''); }
 
-  function type(box, text) {
+  // A comment just sent isn't in what the page downloads, or not in a form known here. It is
+  // on the page though: an article with the menu of one's own, a link that carries its
+  // number, and its text.
+  function announce(text, parent) {
+    waitFor(function () {
+      return all(document, '[role="article"]').map(function (article) {
+        var anchors = all(article, 'a[href*="comment_id="]').filter(function (a) { return a.closest('[role="article"]') === article; });
+        var key = anchors.length && linkedComment(anchors[0]);
+        if (!key || sentComments[key] || !ownMenu(key)) return null;
+        return squeezed(article.textContent).indexOf(squeezed(text)) >= 0 ? { key: key, article: article } : null;
+      }).filter(Boolean)[0];
+    }, 6000, function (found) {
+      var image = found.article.querySelector('image');
+      var named = /^(?:comment|reply) by (.+?)(?: to .+)? (?:a few|about|just|an?|\d+)\b/i.exec(found.article.getAttribute('aria-label') || '');
+      note('shows the new one ' + found.key);
+      sentComments[found.key] = {
+        id: found.key, mine: true, post: String(WANTED.id), parent: parent || null,
+        author: (viewer && viewer.name) || (named && named[1]) || null, authorUrl: null,
+        authorPicture: (viewer && viewer.picture) || (image && (image.getAttribute('xlink:href') || image.getAttribute('href'))) || null,
+        text: text, textLinks: [], media: [], link: null, time: Math.floor(Date.now() / 1000), myReaction: null, replies: null,
+      };
+      pendingComments.push(found.key);
+      flushComments();
+    }, function () { note('the new one is not to be seen'); });
+  }
+
+  function type(box, text, parent) {
     var has = function () { return squeezed(box.textContent).indexOf(squeezed(text)) >= 0; };
     box.focus();
     var selection = window.getSelection();
@@ -1172,7 +1207,7 @@
       if (!has()) safely(function () { box.focus(); document.execCommand('insertText', false, text); });
       setTimeout(function () {
         if (!has()) { action = 'failed:typing'; return; }
-        confirm('comment', function () { send(box); }, 15000);
+        confirm('comment', function () { send(box); }, 15000, null, function () { announce(text, parent); });
       }, 500);
     }, 500);
   }
@@ -1206,7 +1241,7 @@
   function write(key, text) {
     if (!key) {
       var opened = false;
-      waitFor(postBox, 12000, function (box) { type(box, text); }, function () { action = 'failed:box'; },
+      waitFor(postBox, 12000, function (box) { type(box, text, null); }, function () { action = 'failed:box'; },
         function () {
           if (opened) return;
           var button = ofWantedPost(all(scope(), '[role="button"]').filter(function (candidate) {
@@ -1239,7 +1274,7 @@
         if (named.length === 1) return named[0];
         var focused = now.filter(function (box) { return box === document.activeElement; })[0];
         return focused && REPLY_BOX.test(boxLabel(focused)) ? focused : null;
-      }, 6000, function (box) { type(box, text); }, function () { action = 'failed:box'; });
+      }, 6000, function (box) { type(box, text, threadOf(key)); }, function () { action = 'failed:box'; });
     }, function () { action = 'failed:button'; }, lookFor(key));
   }
 

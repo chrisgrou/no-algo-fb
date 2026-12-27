@@ -98,6 +98,7 @@ class Interactions(private val context: Context) {
             controller.sending = false
             if (result == "done") {
                 controller.draft = ""
+                controller.expectSent(text) { refresh(controller) }
                 controller.answer(null)
             } else {
                 controller.sendError = explain(result)

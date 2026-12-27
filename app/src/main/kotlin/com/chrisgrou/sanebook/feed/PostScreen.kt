@@ -113,6 +113,8 @@ fun PostScreen(
     val rows = controller.rows
     val status = controller.status
     val listState = controller.listState
+    // Facebook's own count lags behind, and can say none above comments that are there.
+    val count = maxOf(post.comments ?: 0, rows.size + rows.sumOf { it.hiddenReplies })
     var held by remember { mutableStateOf<String?>(null) }
     var toDelete by remember { mutableStateOf<PostComment?>(null) }
     val interactions = LocalInteractions.current
@@ -260,7 +262,7 @@ fun PostScreen(
                     // Nothing to count or order where there are none.
                     if (post.comments != 0 || rows.isNotEmpty()) {
                         item(key = "sort", contentType = "sort") {
-                            SortRow(post.comments, controller.sort, controller::changeSort)
+                            SortRow(count.takeIf { it > 0 || post.comments != null }, controller.sort, controller::changeSort)
                         }
                     }
                     items(rows, key = { it.comment.id }, contentType = { "comment" }) { row ->
