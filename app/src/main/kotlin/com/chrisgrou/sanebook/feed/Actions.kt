@@ -6,7 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Reply
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +65,8 @@ fun PostActions(
     onCompose: () -> Unit,
     onAdd: () -> Unit = {},
     onRemove: () -> Unit = {},
+    /** Where the post has no ⋮ of its own to reach the rest from. */
+    showMenu: Boolean = false,
     /** The post's own screen, whose page a reaction can use. */
     open: CommentsController? = null,
 ) {
@@ -111,25 +112,15 @@ fun PostActions(
             Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
             Text("Σχόλιο", modifier = Modifier.padding(start = 8.dp))
         }
-        PostMenu(
-            post,
-            isListed,
-            { url -> leave { onOpenLink(url) } },
-            onAdd = { leave(onAdd) },
-            onRemove = { leave(onRemove) },
-        ) { close ->
-            // Where share took its place, the text is still a tap away.
-            if (link != null && text.isNotBlank()) {
-                val clipboard = LocalClipboardManager.current
-                DropdownMenuItem(
-                    text = { Text("Αντιγραφή κειμένου") },
-                    onClick = {
-                        close()
-                        clipboard.setText(AnnotatedString(text))
-                        onDismiss()
-                    },
-                )
-            }
+        // Otherwise the name is squeezed out.
+        if (showMenu) {
+            PostMenu(
+                post,
+                isListed,
+                { url -> leave { onOpenLink(url) } },
+                onAdd = { leave(onAdd) },
+                onRemove = { leave(onRemove) },
+            )
         }
     }
 }

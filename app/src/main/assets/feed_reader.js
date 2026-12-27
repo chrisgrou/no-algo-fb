@@ -787,12 +787,28 @@
     return null;
   }
 
+  function onScreen(element) {
+    var box = element.getBoundingClientRect();
+    return box.width > 0 && box.bottom > 0 && box.right > 0 && box.top < window.innerHeight && box.left < window.innerWidth;
+  }
+
+  // A reel fills the page: its buttons sit beside no link to it, and the ones before and
+  // after may be loaded too. The address says which reel is on screen.
+  function isItsReel(marks) {
+    return /^\/reel\//.test(location.pathname) &&
+      marks.some(function (mark) { return location.pathname.indexOf(mark) >= 0; });
+  }
+
   // The one candidate that belongs to the wanted post, or nothing: a wrong press is worse
   // than none.
   function ofWantedPost(candidates) {
     var marks = marksOfPost();
     var sure = candidates.filter(function (c) { return besideWanted(c, marks) === true; });
     if (sure.length === 1) return sure[0];
+    if (!sure.length && isItsReel(marks)) {
+      var inView = candidates.filter(onScreen);
+      return inView.length === 1 ? inView[0] : null;
+    }
     if (!sure.length && candidates.length === 1 && besideWanted(candidates[0], marks) === null) return candidates[0];
     return null;
   }

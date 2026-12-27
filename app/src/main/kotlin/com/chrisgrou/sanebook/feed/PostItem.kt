@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
@@ -388,6 +389,7 @@ fun PostMenu(
     extra: @Composable (close: () -> Unit) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
@@ -405,6 +407,14 @@ fun PostMenu(
             post.url?.let { url ->
                 DropdownMenuItem(text = { Text("Κοινοποίηση") }, onClick = { choose { shareLink(context, url) } })
                 DropdownMenuItem(text = { Text("Άνοιγμα στο Facebook") }, onClick = { choose { onOpenLink(url) } })
+            }
+            // Where the held card offers sharing instead, this is where copying is.
+            val text = post.body.text.ifBlank { post.shared?.text.orEmpty() }
+            if (post.group == null && text.isNotBlank()) {
+                DropdownMenuItem(
+                    text = { Text("Αντιγραφή κειμένου") },
+                    onClick = { choose { clipboard.setText(AnnotatedString(text)) } },
+                )
             }
             when (isListed) {
                 true -> DropdownMenuItem(

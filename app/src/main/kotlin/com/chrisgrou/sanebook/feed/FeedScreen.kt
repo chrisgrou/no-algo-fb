@@ -232,6 +232,7 @@ fun FeedScreen(
                                         onOpenSource = onOpenSource,
                                         onOpenLink = onOpenLink,
                                         onCompose = { onCompose(post) },
+                                        showMenu = layout == FeedLayout.Compact,
                                         onAdd = { changeSource(post.source, add = true) },
                                         onRemove = { changeSource(post.source, add = false) },
                                     )

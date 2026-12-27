@@ -117,7 +117,8 @@ class Interactions(private val context: Context) {
 
     private fun explain(result: String) = when (result) {
         "unconfirmed" -> "Δεν ήρθε επιβεβαίωση. Έλεγξε στο Facebook πριν ξαναδοκιμάσεις."
-        "failed:button", "failed:box" -> "Δεν βρήκα με σιγουριά πού να πατήσω, δεν έγινε τίποτα."
+        "failed:button", "failed:box" ->
+            "Δεν βρήκα με σιγουριά πού να πατήσω, δεν έγινε τίποτα. Στείλε διαγνωστικά από τις Ρυθμίσεις."
         "failed:picker" -> "Δεν άνοιξαν οι αντιδράσεις στη σελίδα."
         "failed:typing" -> "Το κείμενο δεν γράφτηκε στη σελίδα."
         "failed:refused" -> "Το Facebook δεν το δέχτηκε."
