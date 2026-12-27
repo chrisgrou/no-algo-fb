@@ -560,6 +560,7 @@
   var answers = { react: { ok: 0, failed: 0 }, comment: { ok: 0, failed: 0 } };
 
   var mutations = [];
+  var sent = 0;
 
   function mutationIn(body) {
     var name = null;
@@ -576,7 +577,7 @@
       var chosen = /feedback_reaction_id\W+(\d+)/.exec(String(variables));
       note('sends ' + name + (chosen ? ' ' + chosen[1] : ''));
     });
-    if (/FeedbackReact/.test(name)) return 'react';
+    if (/FeedbackReact/.test(name)) { sent++; return 'react'; }
     return /CreateComment|CommentCreate/.test(name) ? 'comment' : null;
   }
 
@@ -975,6 +976,70 @@
     return null;
   }
 
+  // How the page is built around a control, without any text: which elements listen to what.
+  function anatomy(element) {
+    function handlers(e) {
+      var key = Object.keys(e).filter(function (k) { return k.indexOf('__reactProps') === 0; })[0];
+      return key ? Object.keys(e[key] || {}).filter(function (k) { return /^on[A-Z]/.test(k); }).join(',') : '';
+    }
+    function line(e) {
+      var style = getComputedStyle(e);
+      return e.tagName + ' ' + (e.getAttribute('role') || '') + ' [' + handlers(e) + ']' +
+        (style.pointerEvents === 'none' ? ' no-pointer' : '') + (style.opacity !== '1' ? ' opacity ' + style.opacity : '') +
+        (e.getAttribute('tabindex') ? ' tab ' + e.getAttribute('tabindex') : '');
+    }
+    var up = [];
+    for (var node = element.parentElement; node && node !== document.body && up.length < 8; node = node.parentElement) up.push(line(node));
+    return 'itself ' + line(element) + ' | inside ' + all(element, '*').slice(0, 8).map(line).join(' ; ') + ' | around ' + up.join(' ; ');
+  }
+
+  // Asked of the app through state(): a touch on the screen at a share of its width and height.
+  var tapAt = null;
+
+  // Pressing an option of the row was seen to send nothing (from a capture). While nothing
+  // was sent and the row is still there, trying another way can't react twice.
+  function choose(option, holds) {
+    safely(function () { note('option: ' + anatomy(option)); });
+    var ways = [
+      ['plain press', function () { press(option); }],
+      ['hover, then press', function () { hover(option); setTimeout(function () { if (!sentSince()) press(option); }, 500); }],
+      ['press inside', function () {
+        var box = option.getBoundingClientRect();
+        var hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        var inner = hit && option.contains(hit) ? hit : all(option, '*').pop();
+        if (inner) { hover(inner); press(inner); }
+      }],
+      ['keyboard', function () {
+        option.focus();
+        ['keydown', 'keyup'].forEach(function (type) {
+          option.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+        });
+      }],
+      ['touch', function () {
+        var box = option.getBoundingClientRect();
+        var x = box.left + box.width / 2;
+        var y = box.top + box.height / 2;
+        var hit = document.elementFromPoint(x, y);
+        // Only where nothing else would be touched instead.
+        if (!hit || !option.contains(hit)) { note('covered or off screen'); return; }
+        tapAt = 'tap:' + (x / window.innerWidth).toFixed(4) + ':' + (y / window.innerHeight).toFixed(4);
+      }],
+    ];
+    var before = sent;
+    function sentSince() { return sent > before; }
+    confirm('react', function () {
+      var next = 0;
+      // The row needs a moment to finish appearing.
+      setTimeout(function attempt() {
+        if (action !== 'working' || sentSince() || !shown(option) || next >= ways.length) return;
+        var way = ways[next++];
+        note('trying: ' + way[0]);
+        safely(way[1]);
+        setTimeout(attempt, 1800);
+      }, 400);
+    }, 22000, holds);
+  }
+
   function closePicker() {
     var open = all(document, '[role="dialog"]').filter(function (dialog) {
       return shown(dialog) && /^(reactions|αντιδράσεις)$/i.test(dialog.getAttribute('aria-label') || '');
@@ -1004,6 +1069,8 @@
     waitFor(function () { return reactButton(key); }, 12000, function (button) {
       var current = reactionShown(labelOf(button));
       note('found "' + labelOf(button).slice(0, 50) + '"');
+      // The row opens beside the button, so out of sight when that is.
+      if (!onScreen(button) && !/^\/reel\//.test(location.pathname)) button.scrollIntoView({ block: 'center' });
       if (wanted < 0) {
         if (current < 0) { action = 'done'; return; }
         confirm('react', function () { press(button); }, 15000, holds);
@@ -1027,7 +1094,7 @@
             !REMOVES.test(labelOf(option)) && reactionOf(labelOf(option)) === wanted;
         })[0];
       }, 8000, function (option) {
-        confirm('react', function () { press(option); }, 15000, holds);
+        choose(option, holds);
       }, function () {
         probed = all(document, '[role="button"], [role="menuitem"]')
           .filter(function (e) { return !before.has(e); }).map(labelOf).slice(0, 20);
@@ -1182,7 +1249,11 @@
       safely(function () { write(key, text); });
       return 'started';
     },
-    state: function () { return action; },
+    state: function () {
+      var tap = tapAt;
+      tapAt = null;
+      return action === 'working' && tap ? tap : action;
+    },
     // "done" once the page is in that order; otherwise ask again a little later.
     order: function (name) {
       var button = orderButton();

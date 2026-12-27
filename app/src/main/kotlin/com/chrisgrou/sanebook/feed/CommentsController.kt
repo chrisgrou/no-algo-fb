@@ -1,6 +1,9 @@
 package com.chrisgrou.sanebook.feed
 
 import android.content.Context
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +30,7 @@ private const val NUDGE_EVERY_MS = 3_000L
 private const val POLL_MS = 200L
 private const val SETTLE_MS = 1_000L
 private const val ORDER_ATTEMPTS = 6
+private const val TOUCH_MS = 60L
 private const val PROBE_MS = 2_500L
 private const val ACTION_PAGE_TIMEOUT_MS = 25_000L
 private const val ACTION_TIMEOUT_MS = 60_000L
@@ -169,12 +173,34 @@ class CommentsController(context: Context, val post: FeedPost, initialSort: Comm
         if (started != "started") return@withLock "failed:$started"
         var state = "working"
         withTimeoutOrNull(ACTION_TIMEOUT_MS) {
-            while (state == "working") {
+            while (state == "working" || state.startsWith("tap:")) {
                 delay(POLL_MS)
                 state = ask("state()")
+                if (state.startsWith("tap:")) touch(state)
             }
         }
         state
+    }
+
+    /** A finger's touch on the page, at "tap:<share of width>:<share of height>": for the
+     *  controls that take no notice of a press made by script. */
+    private suspend fun touch(at: String) {
+        val (x, y) = at.removePrefix("tap:").split(":").map { it.toFloat() }
+        val down = SystemClock.uptimeMillis()
+        listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP).forEach { step ->
+            val event = MotionEvent.obtain(
+                down,
+                SystemClock.uptimeMillis(),
+                step,
+                x * webView.width,
+                y * webView.height,
+                0,
+            )
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            webView.dispatchTouchEvent(event)
+            event.recycle()
+            delay(TOUCH_MS)
+        }
     }
 
     fun diagnose(onResult: (String) -> Unit) {
