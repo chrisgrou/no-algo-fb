@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 private const val COMMENTS_AHEAD = 5
 private const val COMMENT_LINES = 12
 private const val MAX_INDENT = 2
+// Up to this many replies open by themselves.
+private const val AUTO_REPLIES = 3
 
 /** One post with its comments. Reading only: liking and answering happen on Facebook's
  *  own page, a tap away at the bottom. */
@@ -147,6 +149,9 @@ fun PostScreen(
                     item(key = "sort", contentType = "sort") { SortRow(controller.sort, controller::changeSort) }
                     items(rows, key = { it.comment.id }, contentType = { "comment" }) { row ->
                         CommentItem(row, showReactions, onOpenLink, onOpenMedia)
+                        if (row.hiddenReplies in 1..AUTO_REPLIES) {
+                            LaunchedEffect(row.comment.id) { controller.autoLoadReplies(row.comment.id) }
+                        }
                         if (row.hiddenReplies > 0) {
                             RepliesButton(
                                 count = row.hiddenReplies,

@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -51,8 +52,22 @@ class CommentsController(context: Context, val post: FeedPost) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
 
+    // Few enough to open unasked. One at a time and only for comments that come on screen:
+    // each is a request to Facebook, and a long discussion would fire dozens at once.
+    private val repliesQueue = Channel<String>(Channel.UNLIMITED)
+    private val autoLoaded = HashSet<String>()
+
+    /** Changing the order makes the page start its list over; no point asking before that. */
+    private var ordered = false
+
     init {
         load()
+        scope.launch {
+            for (id in repliesQueue) {
+                while (!ordered) delay(POLL_MS)
+                if (hiddenRepliesOf(id) > 0) fetchReplies(id)
+            }
+        }
     }
 
     fun load() {
@@ -103,16 +118,29 @@ class CommentsController(context: Context, val post: FeedPost) {
         }
     }
 
+    /** Called as a comment with only a few replies comes on screen. */
+    fun autoLoadReplies(commentId: String) {
+        if (autoLoaded.add(commentId)) repliesQueue.trySend(commentId)
+    }
+
     fun loadReplies(commentId: String) {
+        scope.launch { fetchReplies(commentId) }
+    }
+
+    private fun hiddenRepliesOf(commentId: String): Int =
+        rows.find { it.comment.id == commentId }?.hiddenReplies ?: 0
+
+    private suspend fun fetchReplies(commentId: String) {
         if (commentId in loadingReplies) return
         loadingReplies = loadingReplies + commentId
         failedReplies = failedReplies - commentId
-        scope.launch {
-            val before = comments.size
-            webView.callReader("replies('$commentId')")
-            if (waitForMoreThan(before)) delay(SETTLE_MS) else failedReplies = failedReplies + commentId
-            loadingReplies = loadingReplies - commentId
-        }
+        val before = hiddenRepliesOf(commentId)
+        webView.callReader("replies('$commentId')")
+        val arrived = withTimeoutOrNull(MORE_TIMEOUT_MS) {
+            while (hiddenRepliesOf(commentId) >= before) delay(POLL_MS)
+        } != null
+        if (!arrived) failedReplies = failedReplies + commentId
+        loadingReplies = loadingReplies - commentId
     }
 
     fun diagnose(onResult: (String) -> Unit) = webView.callReader("diagnose()") {
@@ -127,6 +155,15 @@ class CommentsController(context: Context, val post: FeedPost) {
     /** Asks the page for the matching order. The switch sits in a menu, so it takes a few
      *  goes: one to open and pick, one to see that it took. Short discussions have none. */
     private suspend fun applySort() {
+        ordered = false
+        try {
+            switchOrder()
+        } finally {
+            ordered = true
+        }
+    }
+
+    private suspend fun switchOrder() {
         repeat(ORDER_ATTEMPTS) {
             if (ask("order('${sort.readerName}')") == "done") {
                 delay(SETTLE_MS)

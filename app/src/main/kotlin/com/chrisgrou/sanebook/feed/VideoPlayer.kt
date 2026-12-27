@@ -1,14 +1,25 @@
 package com.chrisgrou.sanebook.feed
 
+import android.app.DownloadManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -93,9 +104,42 @@ fun VideoPlayer(url: String, onOpenOnFacebook: (() -> Unit)?, onDismiss: () -> U
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.padding(4.dp)) {
-                Icon(Icons.Filled.Close, contentDescription = "Κλείσιμο", tint = Color.White)
+            Row(Modifier.fillMaxWidth().padding(4.dp)) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Κλείσιμο", tint = Color.White)
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { downloadVideo(context, url) }) {
+                    Icon(Icons.Filled.Download, contentDescription = "Λήψη", tint = Color.White)
+                }
+                IconButton(onClick = {
+                    player.pause()
+                    openInOtherPlayer(context, url)
+                }) {
+                    Icon(Icons.Filled.OpenInNew, contentDescription = "Άνοιγμα με άλλη εφαρμογή", tint = Color.White)
+                }
             }
         }
     }
+}
+
+/** Through the system's downloader: goes on with the app closed, and shows its progress. */
+private fun downloadVideo(context: Context, url: String) {
+    val name = "sanebook_${System.currentTimeMillis()}.mp4"
+    val started = runCatching {
+        val request = DownloadManager.Request(Uri.parse(url))
+            .addRequestHeader("User-Agent", DESKTOP_USER_AGENT)
+            .setTitle(name)
+            .setMimeType("video/mp4")
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "SaneBook/$name")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        context.getSystemService(DownloadManager::class.java).enqueue(request)
+    }.isSuccess
+    val message = if (started) "Η λήψη ξεκίνησε, στον φάκελο Download/SaneBook" else "Η λήψη δεν ξεκίνησε"
+    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+}
+
+private fun openInOtherPlayer(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), "video/mp4")
+    context.startActivity(Intent.createChooser(intent, "Αναπαραγωγή με"))
 }
