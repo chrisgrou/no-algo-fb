@@ -18,6 +18,7 @@ import org.json.JSONArray
 
 const val NOTIFICATIONS_URL = "$FACEBOOK_ORIGIN/notifications"
 private const val LOAD_TIMEOUT_MS = 20_000L
+private const val OLDER_TIMEOUT_MS = 8_000L
 private const val STEP_MS = 250L
 
 @Immutable
@@ -64,7 +65,7 @@ class NotificationsController(context: Context) {
         context,
         handleNotifications = {
             items = it
-            if (it.isNotEmpty()) status = FeedStatus.Idle
+            if (it.isNotEmpty() && status != FeedStatus.LoadingMore) status = FeedStatus.Idle
         },
         handleLogin = {
             job?.cancel()
@@ -87,6 +88,24 @@ class NotificationsController(context: Context) {
         }
     }
 
+    /** Ends with NoMore when nothing older came. */
+    fun loadOlder() {
+        if (status != FeedStatus.Idle) return
+        status = FeedStatus.LoadingMore
+        val before = items.size
+        webView.callReader("olderNotifications()")
+        job = scope.launch {
+            var waited = 0L
+            while (items.size <= before && waited < OLDER_TIMEOUT_MS) {
+                delay(STEP_MS)
+                waited += STEP_MS
+            }
+            if (status == FeedStatus.LoadingMore) {
+                status = if (items.size > before) FeedStatus.Idle else FeedStatus.NoMore
+            }
+        }
+    }
+
     fun rest() = webView.onPause()
 
     fun diagnose(onResult: (String) -> Unit) = webView.callReader("diagnose()") {
@@ -106,8 +125,11 @@ data class PostAddress(val post: FeedPost, val commentId: String?)
 fun postAt(url: String): PostAddress? {
     val uri = Uri.parse(url)
     val path = uri.pathSegments
+    // A mention in a group's comment comes as "/groups/<group>/?post_id=<post>".
+    val inGroup = uri.getQueryParameter("post_id")?.takeIf { path.size == 2 && path[0] == "groups" }
     val at = path.indexOfLast { it == "posts" || it == "permalink" }
     val key = when {
+        inGroup != null -> inGroup
         at >= 0 && at < path.lastIndex -> path.last()
         path.lastOrNull() == "permalink.php" || path.lastOrNull() == "story.php" -> uri.getQueryParameter("story_fbid")
         else -> null
@@ -119,13 +141,21 @@ fun postAt(url: String): PostAddress? {
         groupPicture = null,
         groupUrl = null,
         timeSeconds = 0L,
-        url = url,
+        url = if (inGroup != null) groupPostUrl(uri, path[1], inGroup) else url,
         target = key.takeIf { it.startsWith("pfbid") },
         myReaction = null,
         comments = null,
         shared = null,
     )
     return PostAddress(post, numberOf(uri.getQueryParameter("reply_comment_id") ?: uri.getQueryParameter("comment_id")))
+}
+
+private fun groupPostUrl(uri: Uri, group: String, post: String): String {
+    val address = Uri.parse("$FACEBOOK_ORIGIN/groups/$group/posts/$post/").buildUpon()
+    listOf("comment_id", "reply_comment_id", "notif_id", "notif_t").forEach { name ->
+        uri.getQueryParameter(name)?.let { address.appendQueryParameter(name, it) }
+    }
+    return address.build().toString()
 }
 
 /** Comments go by a number, which links give as it is or encoded as "comment:<post>_<number>". */

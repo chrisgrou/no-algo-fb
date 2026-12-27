@@ -579,8 +579,8 @@
     collectComments(root);
   }
 
-  // ---- Notifications. Neither way of reading them is from a capture yet, so there are two:
-  // the data, by a few likely names, and the page's links that carry a "notif_id".
+  // ---- Notifications: from the data (names as in a capture), and as a fallback from the
+  // page's links that carry a "notif_id".
   var notifications = {};
   var notificationTimer = null;
   var notificationShapes = {};
@@ -1562,6 +1562,14 @@
         probed = all(document, '[role="button"]').filter(function (e) { return !before.has(e); }).map(labelOf).slice(0, 20);
       }, 1500);
       return 'probing';
+    },
+    olderNotifications: function () {
+      var button = all(document, '[role="button"]').filter(function (b) {
+        return shown(b) && /^(see previous notifications|προβολή προηγούμενων ειδοποιήσεων)$/i.test(labelOf(b));
+      })[0];
+      if (button) press(button);
+      // Once pressed, further ones come with scrolling.
+      else window.scrollTo(0, document.documentElement.scrollHeight);
     },
     // Starts an action; state() says how it went: working, done, unconfirmed or failed:why.
     react: function (key, wanted) {

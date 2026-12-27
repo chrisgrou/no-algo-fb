@@ -50,6 +50,7 @@ fun NotificationsPopup(
     onOpen: (FacebookNotification) -> Unit,
     onOpenPage: () -> Unit,
     onRetry: () -> Unit,
+    onOlder: () -> Unit,
     onSendDiagnostics: () -> Unit,
 ) {
     val tallest = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
@@ -102,7 +103,18 @@ fun NotificationsPopup(
                 } else {
                     // The last ones read stay up while the page is asked again.
                     if (status == FeedStatus.Loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    LazyColumn { items(items, key = { it.id }) { NotificationRow(it) { onOpen(it) } } }
+                    LazyColumn {
+                        items(items, key = { it.id }) { NotificationRow(it) { onOpen(it) } }
+                        item(key = "older") {
+                            Box(Modifier.fillMaxWidth().padding(6.dp), contentAlignment = Alignment.Center) {
+                                when (status) {
+                                    FeedStatus.Idle -> TextButton(onClick = onOlder) { Text("Παλαιότερες") }
+                                    FeedStatus.LoadingMore -> CircularProgressIndicator(Modifier.size(28.dp))
+                                    else -> Unit
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -241,6 +241,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
                                     open(current) { Screen.Web(NOTIFICATIONS_URL) }
                                 },
                                 onRetry = controller::load,
+                                onOlder = controller::loadOlder,
                                 onSendDiagnostics = {
                                     controller.diagnose { shareTextFile(context, "sanebook_notifications", it) }
                                 },

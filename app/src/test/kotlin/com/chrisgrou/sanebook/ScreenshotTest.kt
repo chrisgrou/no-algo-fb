@@ -147,7 +147,7 @@ class ScreenshotTest {
                         FacebookNotification("2", "Στην Laura M. και άλλους 3 αρέσει το σχόλιό σου.", "x", null, now - 7200, false),
                     ),
                     status = FeedStatus.Idle,
-                    onDismiss = {}, onOpen = {}, onOpenPage = {}, onRetry = {}, onSendDiagnostics = {},
+                    onDismiss = {}, onOpen = {}, onOpenPage = {}, onRetry = {}, onOlder = {}, onSendDiagnostics = {},
                 )
             }
         }
