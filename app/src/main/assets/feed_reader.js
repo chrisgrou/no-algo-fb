@@ -20,7 +20,8 @@
 (function () {
   if (window.__ffwFeed) return;
 
-  var READS_POSTS = window.__ffwReads !== 'comments';
+  var READS_NOTIFICATIONS = window.__ffwReads === 'notifications';
+  var READS_POSTS = window.__ffwReads !== 'comments' && !READS_NOTIFICATIONS;
   var MAX_NODES = 60000;
   var sizes = {};
   var pending = {};
@@ -534,6 +535,11 @@
   var toldSize = 0;
 
   function tellPost(story) {
+    // Opened from an address with a "pfbid": that is what the post's feedback id says too
+    // (from a capture), and gives away its number.
+    if (WANTED.target && String(story.post_id) !== String(WANTED.id) && feedbackTarget(story) === WANTED.target) {
+      WANTED.id = String(story.post_id);
+    }
     if (String(story.post_id) !== String(WANTED.id) || !at(story, 'comet_sections', 'content', 'story')) return;
     var size = JSON.stringify(story).length;
     if (size <= toldSize) return;
@@ -561,6 +567,10 @@
   }
 
   function read(root) {
+    if (READS_NOTIFICATIONS) {
+      collectNotifications(root);
+      return;
+    }
     if (READS_POSTS) {
       collect(root);
       return;
@@ -568,6 +578,74 @@
     noteStories(root);
     collectComments(root);
   }
+
+  // ---- Notifications. Neither way of reading them is from a capture yet, so there are two:
+  // the data, by a few likely names, and the page's links that carry a "notif_id".
+  var notifications = {};
+  var notificationTimer = null;
+  var notificationShapes = {};
+
+  function tellNotifications() {
+    if (notificationTimer) return;
+    notificationTimer = setTimeout(function () {
+      notificationTimer = null;
+      window.FeedReader.onNotifications(JSON.stringify(Object.keys(notifications).map(function (id) { return notifications[id]; })));
+    }, 150);
+  }
+
+  function param(url, name) {
+    try { return new URL(url, location.origin).searchParams.get(name); } catch (e) { return null; }
+  }
+
+  function collectNotifications(root) {
+    each(root, function (key, value) {
+      if (!isObject(value) || Array.isArray(value)) return false;
+      var names = Object.keys(value);
+      if (/notif/i.test(value.__typename || '') || names.some(function (n) { return /^notif_|seen_state/.test(n); })) {
+        var shape = (value.__typename || '?') + ': ' + names.slice(0, 30).join(',');
+        notificationShapes[shape] = (notificationShapes[shape] || 0) + 1;
+        if (Object.keys(notificationShapes).length <= 40 && samples.length < 4) samples.push(value);
+      }
+      var text = at(value, 'body', 'text') || at(value, 'title', 'text');
+      var url = value.url;
+      if (typeof text !== 'string' || typeof url !== 'string') return false;
+      if (!('seen_state' in value) && !value.notif_id && !param(url, 'notif_id') && !/notif/i.test(value.__typename || '')) return false;
+      var id = String(param(url, 'notif_id') || value.notif_id || value.id || url);
+      stats.notifications = (stats.notifications || 0) + (notifications[id] ? 0 : 1);
+      notifications[id] = {
+        id: id, text: text, url: url, order: notifications[id] ? notifications[id].order : Object.keys(notifications).length,
+        unread: /UNREAD/.test(value.seen_state || ''),
+        time: find({ t: value.creation_time, n: value.notif_time, p: value.timestamp }, function (k, v) {
+          return typeof v === 'number' && v > 1400000000 && v < 4000000000 ? v : null;
+        }),
+        picture: find(value, function (k, v) {
+          return /image|picture|photo/i.test(k) && isObject(v) && /^https:/.test(v.uri || '') ? v.uri : null;
+        }),
+        from: 'data',
+      };
+      tellNotifications();
+      return false;
+    });
+  }
+
+  function notificationsOnPage() {
+    Array.prototype.forEach.call(document.querySelectorAll('a[href*="notif_id="]'), function (anchor) {
+      var id = param(anchor.href, 'notif_id');
+      var text = buttonText(anchor);
+      if (!id || !text || (notifications[id] && notifications[id].from === 'data')) return;
+      var image = anchor.querySelector('image');
+      var known = notifications[id];
+      if (known && known.text === text) return;
+      notifications[id] = {
+        id: id, text: text.replace(/^unread\s*/i, ''), url: anchor.href, time: null, from: 'page',
+        order: known ? known.order : Object.keys(notifications).length,
+        unread: /^unread/i.test(text),
+        picture: image && (image.getAttribute('xlink:href') || image.getAttribute('href')),
+      };
+      tellNotifications();
+    });
+  }
+  if (READS_NOTIFICATIONS) setInterval(function () { safely(notificationsOnPage); }, 1500);
 
   // A streamed response is several JSON documents, one per line.
   function ingest(text) {
@@ -679,7 +757,9 @@
       if (seenScripts.has(scripts[i])) continue;
       seenScripts.add(scripts[i]);
       var text = scripts[i].textContent || '';
-      if (text.indexOf(READS_POSTS ? 'post_id' : '"Comment"') < 0) continue;
+      var worth = READS_NOTIFICATIONS ? /notif/i.test(text)
+        : text.indexOf('post_id') >= 0 || (!READS_POSTS && text.indexOf('"Comment"') >= 0);
+      if (!worth) continue;
       stats.embedded++;
       ingest(text);
     }
@@ -1502,6 +1582,8 @@
       safely(function () { remove(key); });
       return 'started';
     },
+    // The steps of what was done, oldest first.
+    record: function () { return trace.join('\n'); },
     edit: function (key, was, text) {
       if (action === 'working') return 'busy';
       action = 'working';
@@ -1572,6 +1654,17 @@
     diagnose: function () {
       return 'location: ' + location.origin + location.pathname + '\ntitle: ' + document.title +
         '\nstats: ' + JSON.stringify(stats) +
+        (!READS_NOTIFICATIONS ? '' : '\nshapes:\n' + Object.keys(notificationShapes).slice(0, 40).map(function (shape) {
+          return notificationShapes[shape] + ' x ' + shape;
+        }).join('\n') + '\nread: ' + Object.keys(notifications).map(function (id) {
+          var one = notifications[id];
+          var names = [];
+          safely(function () { new URL(one.url, location.origin).searchParams.forEach(function (v, k) { names.push(k === 'notif_t' ? k + '=' + v : k); }); });
+          return '\n' + one.from + ' ' + (one.unread ? 'unread ' : '') + one.time + ' ' + (one.picture ? 'pic ' : '') +
+            String(one.url).split('?')[0] + ' ' + names.join(',') + ' "' + one.text.slice(0, 60) + '"';
+        }).join('') + '\nlinks: ' + all(document, '[role="main"] a[href], [role="dialog"] a[href]').slice(0, 40).map(function (a) {
+          return a.pathname + '?' + a.search.replace(/=[^&]*/g, '') + ' "' + buttonText(a).slice(0, 40) + '"';
+        }).join('\n')) +
         (READS_POSTS ? '' : '\nwanted: ' + JSON.stringify(WANTED) + '\nstories: ' + JSON.stringify(seenStories) +
           '\ncomments by post: ' + Object.keys(seenComments).map(function (target) {
             return target + ' x' + Object.keys(seenComments[target]).length;

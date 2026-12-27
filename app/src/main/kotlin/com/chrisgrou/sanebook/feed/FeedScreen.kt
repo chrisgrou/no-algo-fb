@@ -67,7 +67,6 @@ private const val LOAD_AHEAD = 6
 // Batches fetched in a row without a single post passing the filter before stopping to
 // ask: otherwise a short source list would page through the whole feed on its own.
 private const val MAX_FRUITLESS_LOADS = 5
-private const val NOTIFICATIONS_URL = "$FACEBOOK_ORIGIN/notifications"
 
 /**
  * The feed. Opens on the user's own list; the other two views show what the list leaves
@@ -87,6 +86,9 @@ fun FeedScreen(
     onLogin: () -> Unit,
     onSearch: () -> Unit,
     onCompose: (FeedPost) -> Unit,
+    onNotifications: () -> Unit,
+    /** The open list of notifications, hung under the bar. */
+    notifications: @Composable () -> Unit,
 ) {
     val sources by sourcesViewModel.sources.collectAsState()
     val layout by sourcesViewModel.layout.collectAsState()
@@ -173,13 +175,14 @@ fun FeedScreen(
                 onView = { feeds.view = it },
                 onLayout = sourcesViewModel::setLayout,
                 onSearch = onSearch,
-                onNotifications = { onOpenLink(NOTIFICATIONS_URL) },
+                onNotifications = onNotifications,
                 onSettings = onOpenSettings,
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).clipToBounds().nestedScroll(pull.nestedScrollConnection)) {
+            notifications()
             HiddenPage(
                 controller.webView,
                 loading = status == FeedStatus.Loading || status == FeedStatus.LoadingMore,

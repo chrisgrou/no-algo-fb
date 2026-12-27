@@ -38,6 +38,9 @@ import com.chrisgrou.sanebook.feed.Interactions
 import com.chrisgrou.sanebook.feed.LocalInteractions
 import com.chrisgrou.sanebook.feed.LocalOpenSource
 import com.chrisgrou.sanebook.feed.Feeds
+import com.chrisgrou.sanebook.feed.NOTIFICATIONS_URL
+import com.chrisgrou.sanebook.feed.NotificationsController
+import com.chrisgrou.sanebook.feed.NotificationsPopup
 import com.chrisgrou.sanebook.feed.PhotoSaver
 import com.chrisgrou.sanebook.feed.PhotoViewer
 import com.chrisgrou.sanebook.feed.PostScreen
@@ -45,6 +48,7 @@ import com.chrisgrou.sanebook.feed.PostSource
 import com.chrisgrou.sanebook.feed.SearchScreen
 import com.chrisgrou.sanebook.feed.SourceScreen
 import com.chrisgrou.sanebook.feed.VideoPlayer
+import com.chrisgrou.sanebook.feed.postAt
 import com.chrisgrou.sanebook.settings.SettingsScreen
 import com.chrisgrou.sanebook.settings.shareTextFile
 import com.chrisgrou.sanebook.sources.SourcesScreen
@@ -102,7 +106,8 @@ private sealed interface Screen {
 }
 
 private fun failureOf(interactions: Interactions) =
-    interactions.failures.joinToString("") { "\n\n########## failed action\n$it" }
+    interactions.history.joinToString("") { "\n\n########## action $it" } +
+        interactions.failures.joinToString("") { "\n\n########## failed action\n$it" }
 
 private sealed interface Viewer {
     data class Photos(val photos: List<FeedMedia>, val index: Int) : Viewer
@@ -159,6 +164,23 @@ private fun App(sourcesViewModel: SourcesViewModel) {
         Screen.Post(CommentsController(context, post, sourcesViewModel.commentSort.value), interactions, compose)
     }
 
+    // Made the first time the bell is pressed.
+    var notifications by remember { mutableStateOf<NotificationsController?>(null) }
+    var showNotifications by remember { mutableStateOf(false) }
+
+    fun openNotification(from: Screen, url: String) {
+        showNotifications = false
+        val address = postAt(url)
+        open(from) {
+            if (address == null) {
+                Screen.Web(url)
+            } else {
+                val sort = sourcesViewModel.commentSort.value
+                Screen.Post(CommentsController(context, address.post, sort, address.commentId), interactions, false)
+            }
+        }
+    }
+
     fun openSource(from: Screen, source: PostSource) =
         open(from) { Screen.Source(source, FeedController(context, FeedPage.of(source))) }
 
@@ -167,9 +189,12 @@ private fun App(sourcesViewModel: SourcesViewModel) {
             stack.forEach { it.close() }
             feeds.destroy()
             interactions.destroy()
+            notifications?.destroy()
         }
     }
     // Facebook's pages keep polling otherwise, for nobody, on the user's battery.
+    // Quiet between looks: the page would go on asking for new ones.
+    LaunchedEffect(showNotifications) { if (!showNotifications) notifications?.rest() }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { interactions.whenIdle { feeds.pauseTimers() } }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         interactions.whenIdle(null)
@@ -183,6 +208,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
       Box(Modifier.fillMaxSize()) {
         // Behind whatever is on screen: pages busy reacting or commenting.
         interactions.sessions.forEach { HiddenPage(it.webView, loading = true) }
+        notifications?.let { HiddenPage(it.webView, loading = showNotifications) }
             when (val current = stack.last()) {
                 Screen.Login -> LoginScreen(onDone = { startAt(Screen.Feed) })
                 Screen.Feed -> FeedScreen(
@@ -197,6 +223,30 @@ private fun App(sourcesViewModel: SourcesViewModel) {
                     onLogin = { startAt(Screen.Login) },
                     onSearch = { open(current) { Screen.Search } },
                     onCompose = { openPost(current, it, compose = true) },
+                    onNotifications = {
+                        val controller = notifications ?: NotificationsController(context).also { notifications = it }
+                        controller.load()
+                        showNotifications = true
+                    },
+                    notifications = {
+                        val controller = notifications
+                        if (controller != null && showNotifications) {
+                            NotificationsPopup(
+                                items = controller.items,
+                                status = controller.status,
+                                onDismiss = { showNotifications = false },
+                                onOpen = { openNotification(current, it.url) },
+                                onOpenPage = {
+                                    showNotifications = false
+                                    open(current) { Screen.Web(NOTIFICATIONS_URL) }
+                                },
+                                onRetry = controller::load,
+                                onSendDiagnostics = {
+                                    controller.diagnose { shareTextFile(context, "sanebook_notifications", it) }
+                                },
+                            )
+                        }
+                    },
                 )
                 Screen.Search -> SearchScreen(
                     feeds = feeds,

@@ -19,6 +19,7 @@ import kotlin.coroutines.resume
 
 private const val NONE = -1
 private const val MAX_FAILURES = 4
+private const val MAX_HISTORY = 8
 
 /** Null where nothing can be done with a post, as in the screenshot tests. */
 val LocalInteractions = staticCompositionLocalOf<Interactions?> { null }
@@ -41,6 +42,9 @@ class Interactions(private val context: Context) {
 
     /** What the page looked like the last few times something failed, for the diagnostics. */
     val failures = ArrayDeque<String>()
+
+    /** The last few actions, successful ones too, step by step. */
+    val history = ArrayDeque<String>()
 
     /** Comments on their way out, shown faded. */
     var deleting by mutableStateOf<Set<String>>(emptySet())
@@ -148,6 +152,8 @@ class Interactions(private val context: Context) {
         running++
         scope.launch {
             val result = controller.perform(call)
+            history.addLast("${call.substringBefore('(')}: $result, ${controller.post.url}\n${controller.record()}")
+            if (history.size > MAX_HISTORY) history.removeFirst()
             if (result != "done") {
                 val failure = "action: ${call.substringBefore('(')}, result: $result\n" +
                     suspendCancellableCoroutine { continuation ->

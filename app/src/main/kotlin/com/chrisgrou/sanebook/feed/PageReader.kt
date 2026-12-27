@@ -39,9 +39,15 @@ fun createPageReader(
     handleComments: ((List<PostComment>) -> Unit)? = null,
     /** The post whose comments are wanted: its page holds other posts' too. */
     post: FeedPost? = null,
+    /** Given for the page of notifications. */
+    handleNotifications: ((List<FacebookNotification>) -> Unit)? = null,
     handleLogin: () -> Unit,
 ): WebView {
-    val reads = if (handleComments != null) "comments" else "posts"
+    val reads = when {
+        handleNotifications != null -> "notifications"
+        handleComments != null -> "comments"
+        else -> "posts"
+    }
     val wanted = post?.let { JSONObject().put("id", it.id).putOpt("target", it.target).putOpt("url", it.url).toString() } ?: "null"
     val script = "window.__ffwReads = '$reads';\nwindow.__ffwPost = $wanted;\n" +
         context.assets.open("feed_reader.js").bufferedReader().use { it.readText() }
@@ -60,7 +66,7 @@ fun createPageReader(
         settings.setUserAgentString(DESKTOP_USER_AGENT)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-        addJavascriptInterface(PageReaderBridge(handlePosts, handleComments ?: {}, handleLogin), "FeedReader")
+        addJavascriptInterface(PageReaderBridge(handlePosts, handleComments ?: {}, handleNotifications ?: {}, handleLogin), "FeedReader")
         webViewClient = object : WebViewClient() {
             // Best effort on a WebView too old for document-start scripts.
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
@@ -115,6 +121,7 @@ fun HiddenPage(webView: WebView, loading: Boolean) {
 private class PageReaderBridge(
     private val handlePosts: (List<FeedPost>) -> Unit,
     private val handleComments: (List<PostComment>) -> Unit,
+    private val handleNotifications: (List<FacebookNotification>) -> Unit,
     private val handleLogin: () -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -129,6 +136,12 @@ private class PageReaderBridge(
     fun onComments(json: String) {
         val comments = parseComments(json)
         mainHandler.post { handleComments(comments) }
+    }
+
+    @JavascriptInterface
+    fun onNotifications(json: String) {
+        val notifications = parseNotifications(json)
+        mainHandler.post { handleNotifications(notifications) }
     }
 
     @JavascriptInterface

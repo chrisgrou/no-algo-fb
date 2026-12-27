@@ -20,6 +20,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -130,6 +131,17 @@ fun PostScreen(
         controller.answer(comment)
         wantsBox = true
     }
+    // Opened for one comment, as from a notification: go there once it has come.
+    var marked by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(rows, controller.wantedComment) {
+        val wanted = controller.wantedComment ?: return@LaunchedEffect
+        val index = rows.indexOfFirst { it.comment.id == wanted }
+        if (index < 0) return@LaunchedEffect
+        marked = wanted
+        controller.wantedComment = null
+        // After the post and the line with the order.
+        listState.animateScrollToItem(index + 2)
+    }
     val pull = rememberPullToRefreshState()
     fun refresh() {
         if (interactions != null) interactions.refresh(controller) else controller.load()
@@ -231,7 +243,9 @@ fun PostScreen(
             Surface(Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     item(key = "post", contentType = "post") {
-                      Box {
+                      if (post.body.author == null) {
+                          UnknownPost(status, onOpen = { post.url?.let(onOpenLink) })
+                      } else Box {
                         PostItem(
                             post = post,
                             fullText = true,
@@ -267,7 +281,17 @@ fun PostScreen(
                     }
                     items(rows, key = { it.comment.id }, contentType = { "comment" }) { row ->
                         val leaving = interactions != null && row.comment.id in interactions.deleting
-                        Box(Modifier.alpha(if (leaving) 0.4f else 1f)) {
+                        Box(
+                            Modifier
+                                .alpha(if (leaving) 0.4f else 1f)
+                                .background(
+                                    if (row.comment.id == marked) {
+                                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                ),
+                        ) {
                             CommentItem(
                                 row,
                                 { held = row.comment.id },
@@ -311,6 +335,23 @@ fun PostScreen(
             if (pull.isRefreshing || pull.progress > 0f) {
                 PullToRefreshContainer(pull, Modifier.align(Alignment.TopCenter))
             }
+        }
+    }
+}
+
+/** In place of a post whose own page hasn't told about it, or not in a way known here. */
+@Composable
+private fun UnknownPost(status: FeedStatus, onOpen: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (status == FeedStatus.Loading) {
+            CircularProgressIndicator()
+        } else {
+            Text("Το ίδιο το ποστ δεν διαβάστηκε εδώ.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = onOpen) { Text("Άνοιγμα στο Facebook") }
         }
     }
 }

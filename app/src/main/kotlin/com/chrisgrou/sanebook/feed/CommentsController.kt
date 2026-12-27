@@ -40,7 +40,15 @@ private const val ACTION_TIMEOUT_MS = 60_000L
  * Loads one post's own page out of sight and holds the comments read from it. Exists from
  * the moment the post is opened until the user goes back to the feed. Main thread only.
  */
-class CommentsController(context: Context, initialPost: FeedPost, initialSort: CommentSort = CommentSort.Top) {
+class CommentsController(
+    context: Context,
+    initialPost: FeedPost,
+    initialSort: CommentSort = CommentSort.Top,
+    /** The comment the post was opened for, until it has been shown. */
+    wantedComment: String? = null,
+) {
+    var wantedComment by mutableStateOf(wantedComment)
+
 
     /** As the feed had it, then as its own page does. */
     var post by mutableStateOf(initialPost)
@@ -197,6 +205,9 @@ class CommentsController(context: Context, initialPost: FeedPost, initialSort: C
         state
     }
 
+    /** The steps the page went through, lost once it loads again. */
+    suspend fun record(): String = ask("record()")
+
     /** A finger's touch on the page, at "tap:<share of width>:<share of height>": for the
      *  controls that take no notice of a press made by script. */
     private suspend fun touch(at: String) {
@@ -286,6 +297,13 @@ class CommentsController(context: Context, initialPost: FeedPost, initialSort: C
     }
 
     private fun receivePost(incoming: List<FeedPost>) {
+        // Opened by its address alone: everything about it comes from here.
+        if (post.body.author == null) {
+            val found = incoming.firstOrNull() ?: return
+            post = found.copy(url = found.url ?: post.url)
+            rows = arrange(ofPost(comments.values, post.id), sort)
+            return
+        }
         val fresh = incoming.find { it.id == post.id } ?: return
         val hasBody = fresh.body.text.isNotBlank() || fresh.body.media.isNotEmpty()
         post = post.copy(

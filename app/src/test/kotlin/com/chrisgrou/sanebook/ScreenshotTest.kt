@@ -10,7 +10,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import com.chrisgrou.sanebook.feed.CommentItem
 import com.chrisgrou.sanebook.feed.CommentRow
 import com.chrisgrou.sanebook.feed.CommentSort
+import com.chrisgrou.sanebook.feed.FacebookNotification
 import com.chrisgrou.sanebook.feed.FeedMedia
+import com.chrisgrou.sanebook.feed.FeedStatus
+import com.chrisgrou.sanebook.feed.NotificationsPopup
 import com.chrisgrou.sanebook.feed.FeedPost
 import com.chrisgrou.sanebook.feed.FeedTopBar
 import com.chrisgrou.sanebook.feed.FeedView
@@ -129,6 +132,24 @@ class ScreenshotTest {
         Column {
             PostItem(post, onOpen = {}, onOpenLink = {}, onOpenMedia = { _, _ -> }, onOpenSource = {})
             PostItem(post, onOpen = null, onOpenLink = {}, onOpenMedia = { _, _ -> }, onOpenSource = {}, fullText = true)
+        }
+    }
+
+    @Test
+    fun notifications() = shoot("notifications", dark = true) {
+        Column {
+            FeedTopBar(FeedView.Following, FeedLayout.Large, {}, {}, {}, {}, {})
+            Box {
+                Feed(FeedLayout.Large)
+                NotificationsPopup(
+                    items = listOf(
+                        FacebookNotification("1", "Ο Νίκος Α. απάντησε στο σχόλιό σου στην ομάδα Φωτοβολταϊκά DIY.", "x", null, now - 300, true),
+                        FacebookNotification("2", "Στην Laura M. και άλλους 3 αρέσει το σχόλιό σου.", "x", null, now - 7200, false),
+                    ),
+                    status = FeedStatus.Idle,
+                    onDismiss = {}, onOpen = {}, onOpenPage = {}, onRetry = {}, onSendDiagnostics = {},
+                )
+            }
         }
     }
 

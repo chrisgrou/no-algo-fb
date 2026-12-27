@@ -20,6 +20,7 @@ The two install side by side and update from separate releases.
 - `feed/SourceScreen.kt` shows the posts of one group, page or person.
 - `feed/Interactions.kt` reacts and comments by pressing Facebook's own buttons on the
   post's page out of sight. Success is only Facebook's answer to the request that follows.
+- `feed/Notifications.kt` reads the notifications the same way; the list opens under the bell.
 - `web/PostWebScreen.kt` opens Facebook's own page, for what the app doesn't do.
 
 When Facebook changes its data and posts stop loading, "Αποστολή διαγνωστικών" in the
