@@ -573,7 +573,7 @@ private fun CommentsFooter(controller: CommentsController, onLogin: () -> Unit) 
                 // Facebook counts some it shows to nobody, so a few missing mean nothing.
                 expected - accountedFor > maxOf(2, expected / 10) ->
                     TextButton(onClick = controller::loadMore) { Text("Φόρτωσε κι άλλα σχόλια") }
-                else -> Text("Αυτά ήταν όλα", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> Unit
             }
         }
     }
