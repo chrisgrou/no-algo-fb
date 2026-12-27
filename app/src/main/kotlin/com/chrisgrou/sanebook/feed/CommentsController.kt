@@ -121,7 +121,7 @@ class CommentsController(context: Context, val post: FeedPost, initialSort: Comm
     fun changeSort(newSort: CommentSort) {
         if (sort == newSort) return
         sort = newSort
-        rows = arrange(comments.values, sort)
+        rows = arrange(ofPost(comments.values, post.id), sort)
         scope.launch { if (listState.firstVisibleItemIndex > 1) listState.scrollToItem(1) }
         // Still on its first load: that applies the new sort itself when it gets there.
         if (comments.isEmpty()) return
@@ -233,7 +233,7 @@ class CommentsController(context: Context, val post: FeedPost, initialSort: Comm
     private fun receive(incoming: List<PostComment>) {
         if (incoming.isEmpty()) return
         incoming.forEach { comments[it.id] = it }
-        rows = arrange(comments.values, sort)
+        rows = arrange(ofPost(comments.values, post.id), sort)
         // Slow connection: they turned up after the wait had already given up.
         if (status == FeedStatus.Failed) status = FeedStatus.Idle
     }

@@ -6,6 +6,8 @@ import org.json.JSONArray
 @Immutable
 data class PostComment(
     val id: String,
+    /** The number of the post it says it is on; null when it doesn't. */
+    val postId: String?,
     /** The comment this one answers; null for one on the post itself. */
     val parentId: String?,
     /** Its text, pictures and author, in the same shape as a post's. */
@@ -40,6 +42,7 @@ fun parseComments(json: String): List<PostComment> {
             val item = array.getJSONObject(index)
             PostComment(
                 id = item.getString("id"),
+                postId = item.text("post"),
                 parentId = item.text("parent"),
                 body = parseBody(item),
                 timeSeconds = item.optLong("time", 0L),
@@ -49,6 +52,17 @@ fun parseComments(json: String): List<PostComment> {
         }.getOrNull()
     }
 }
+
+/**
+ * Without the comments of other posts that were on the same page. Only once some name
+ * [postId] itself: where none do, the numbers mean something else and say nothing.
+ */
+fun ofPost(comments: Collection<PostComment>, postId: String): Collection<PostComment> =
+    if (comments.none { it.postId == postId }) {
+        comments
+    } else {
+        comments.filter { it.postId == null || it.postId == postId }
+    }
 
 /** Every comment followed by its replies. [comments] is in the order they arrived, which
  *  for top-level ones is Facebook's ranking; replies always read oldest first. */

@@ -132,7 +132,7 @@ class ScreenshotTest {
     @Test
     fun comments() = shoot("comments") {
         fun comment(id: String, author: String, text: String, reaction: Int? = null) =
-            PostComment(id, null, body(author, text), now - 600, reaction, 0)
+            PostComment(id, null, null, body(author, text), now - 600, reaction, 0)
         Column {
             Column(Modifier.weight(1f)) {
                 PostItem(posts[0], onOpen = null, onOpenLink = {}, onOpenMedia = { _, _ -> }, onOpenSource = {})

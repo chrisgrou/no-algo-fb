@@ -18,6 +18,7 @@ import org.json.JSONObject
 import kotlin.coroutines.resume
 
 private const val NONE = -1
+private const val MAX_FAILURES = 4
 
 /** Null where nothing can be done with a post, as in the screenshot tests. */
 val LocalInteractions = staticCompositionLocalOf<Interactions?> { null }
@@ -38,9 +39,8 @@ class Interactions(private val context: Context) {
     /** Pages that must stay laid out, behind what is on screen, until their action is over. */
     val sessions = mutableStateListOf<CommentsController>()
 
-    /** What the page looked like the last time something failed, for the diagnostics. */
-    var lastFailure: String? = null
-        private set
+    /** What the page looked like the last few times something failed, for the diagnostics. */
+    val failures = ArrayDeque<String>()
 
     private val reactions = mutableStateMapOf<String, Int>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -100,10 +100,12 @@ class Interactions(private val context: Context) {
         scope.launch {
             val result = controller.perform(call)
             if (result != "done") {
-                lastFailure = "action: ${call.substringBefore('(')}, result: $result\n" +
+                val failure = "action: ${call.substringBefore('(')}, result: $result\n" +
                     suspendCancellableCoroutine { continuation ->
                         controller.diagnose { if (continuation.isActive) continuation.resume(it) }
                     }
+                failures.addLast(failure)
+                if (failures.size > MAX_FAILURES) failures.removeFirst()
             }
             controller.pending--
             then(result)

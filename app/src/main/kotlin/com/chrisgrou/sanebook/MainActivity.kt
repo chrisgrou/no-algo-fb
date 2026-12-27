@@ -101,7 +101,7 @@ private sealed interface Screen {
 }
 
 private fun failureOf(interactions: Interactions) =
-    interactions.lastFailure?.let { "\n\n########## last failed action\n$it" }.orEmpty()
+    interactions.failures.joinToString("") { "\n\n########## failed action\n$it" }
 
 private sealed interface Viewer {
     data class Photos(val photos: List<FeedMedia>, val index: Int) : Viewer

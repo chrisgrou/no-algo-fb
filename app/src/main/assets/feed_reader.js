@@ -433,6 +433,7 @@
     var feedback = node.feedback || {};
     var fresh = {
       id: key,
+      post: targetOf(node.id, 'comment'),
       parent: parentKey && parentKey !== key ? parentKey : null,
       author: node.author.name,
       authorUrl: profileOf(node.author),
@@ -766,16 +767,27 @@
   }
 
   // Whether the nearest links to a post around [element] are to the wanted one: true, false,
-  // or null when there are none to go by.
-  function besideWanted(element, marks) {
+  // or null when there are none to go by. A comment's link names the post it is on, as
+  // "comment:<post>_<number>" (from a capture).
+  function besideWanted(element, marks, candidates) {
     for (var node = element.parentElement; node && node !== document.body; node = node.parentElement) {
-      var links = all(node, 'a[href]').map(function (anchor) { return anchor.href; });
-      if (links.some(function (href) { return marks.some(function (mark) { return href.indexOf(mark) >= 0; }); })) {
-        return true;
-      }
-      if (links.some(function (href) { return POST_LINK.test(href) && href.indexOf('comment_id=') < 0; })) {
-        return false;
-      }
+      var ours = false;
+      var other = false;
+      all(node, 'a[href]').forEach(function (anchor) {
+        var ref = /[?&]comment_id=([^&]+)/.exec(anchor.href);
+        var post = ref && targetOf(decodeURIComponent(ref[1]), 'comment');
+        if (post) {
+          if (post === String(WANTED.id)) ours = true; else other = true;
+        } else if (marks.some(function (mark) { return anchor.href.indexOf(mark) >= 0; })) {
+          ours = true;
+        } else if (!ref && POST_LINK.test(anchor.href)) {
+          other = true;
+        }
+      });
+      // Reached a part of the page that holds another post's button as well.
+      if (candidates.some(function (c) { return c !== element && node.contains(c); })) return ours || other ? false : null;
+      if (ours) return true;
+      if (other) return false;
     }
     return null;
   }
@@ -785,8 +797,6 @@
     return box.width > 0 && box.bottom > 0 && box.right > 0 && box.top < window.innerHeight && box.left < window.innerWidth;
   }
 
-  // A reel fills the page: its buttons sit beside no link to it, and the ones before and
-  // after may be loaded too. The address says which reel is on screen.
   function isItsReel(marks) {
     return /^\/reel\//.test(location.pathname) &&
       marks.some(function (mark) { return location.pathname.indexOf(mark) >= 0; });
@@ -796,14 +806,21 @@
   // than none.
   function ofWantedPost(candidates) {
     var marks = marksOfPost();
-    var sure = candidates.filter(function (c) { return besideWanted(c, marks) === true; });
+    // The reel in the address comes first, the next one starts below it and is often on
+    // screen too (from a capture). Nothing here scrolls, so that order holds.
+    if (isItsReel(marks)) return candidates.filter(onScreen)[0] || null;
+    var verdicts = candidates.map(function (c) { return besideWanted(c, marks, candidates); });
+    var sure = candidates.filter(function (c, index) { return verdicts[index] === true; });
     if (sure.length === 1) return sure[0];
-    if (!sure.length && isItsReel(marks)) {
-      var inView = candidates.filter(onScreen);
-      return inView.length === 1 ? inView[0] : null;
-    }
-    if (!sure.length && candidates.length === 1 && besideWanted(candidates[0], marks) === null) return candidates[0];
-    return null;
+    return !sure.length && candidates.length === 1 && verdicts[0] === null ? candidates[0] : null;
+  }
+
+  // The row of reactions is a dialog called "Reactions", its buttons "Love", "Care" and so
+  // on, "Remove Like" standing for the current one (from a capture).
+  function inPicker(button) {
+    var holder = button.closest('[role="dialog"], [role="toolbar"], [role="menu"]');
+    return !!holder && (holder.getAttribute('role') !== 'dialog' ||
+      /^(reactions|αντιδράσεις)$/i.test(holder.getAttribute('aria-label') || ''));
   }
 
   // The button that says and toggles the user's reaction.
@@ -812,7 +829,7 @@
     if (!root) return null;
     var buttons = all(root, '[role="button"]').filter(function (button) {
       var text = labelOf(button);
-      if (!shown(button) || button.closest('[role="toolbar"]')) return false;
+      if (!shown(button) || inPicker(button)) return false;
       var reaction = reactionOf(text);
       // Unreacted it says "Like"; reacted, "Remove Love" and the like.
       if (!(REMOVES.test(text) ? reaction >= 0 : reaction === 0)) return false;
@@ -886,16 +903,19 @@
         confirm('react', function () { button.click(); }, 10000);
         return;
       }
-      // The others are in a row that appears on hovering; only what is new there counts.
+      // Only a row that appears now counts, not one left open elsewhere on the page.
       var before = new Set(all(document, '[role="button"]'));
       var opener = openerBeside(button);
-      if (opener) { before.add(opener); opener.click(); } else hover(button);
+      var tries = 0;
+      if (opener) opener.click(); else hover(button);
       waitFor(function () {
+        // Resting the pointer on the button opens it as well.
+        if (++tries === 12) hover(button);
         return all(document, '[role="button"]').filter(function (option) {
-          return !before.has(option) && shown(option) && !REMOVES.test(labelOf(option)) &&
-            reactionOf(labelOf(option)) === wanted;
+          return !before.has(option) && shown(option) && inPicker(option) &&
+            !REMOVES.test(labelOf(option)) && reactionOf(labelOf(option)) === wanted;
         })[0];
-      }, 5000, function (option) {
+      }, 8000, function (option) {
         confirm('react', function () { option.click(); }, 10000);
       }, function () {
         probed = all(document, '[role="button"], [role="menuitem"]')
@@ -979,6 +999,11 @@
         var fresh = now.filter(function (box) { return !before.has(box); });
         if (fresh.length === 1) return fresh[0];
         // One that was already open for this thread takes the focus instead.
+        var author = (sentComments[key] || {}).author;
+        var named = now.filter(function (box) {
+          return author && /^(reply to|απάντηση σε|απάντηση προς)\s/i.test(boxLabel(box)) && boxLabel(box).indexOf(author) >= 0;
+        });
+        if (named.length === 1) return named[0];
         var focused = now.filter(function (box) { return box === document.activeElement; })[0];
         return focused && REPLY_BOX.test(boxLabel(focused)) ? focused : null;
       }, 6000, function (box) { type(box, text); }, function () { action = 'failed:box'; });
@@ -990,10 +1015,15 @@
 
   // What the buttons of the post's page are called, where they sit and what they are near.
   function pageShape() {
+    var sampled = [];
     var interesting = all(document, '[role="button"], [role="textbox"], [role="dialog"], [role="article"]');
     var lines = interesting.filter(function (e) {
       return e.getAttribute('aria-label') || reactionOf(buttonText(e)) === 0 || e.getAttribute('role') !== 'button';
-    }).slice(0, 120).map(function (e) {
+    }).filter(function (e) {
+      var article = e.closest('[role="article"]');
+      return !article || !isInComment(article.firstElementChild || article) || sampled.indexOf(article) >= 0 ||
+        (sampled.length < 4 && sampled.push(article));
+    }).slice(0, 160).map(function (e) {
       var within = e.parentElement && e.parentElement.closest('[role="article"], [role="dialog"], form');
       var box = e.getBoundingClientRect();
       return e.getAttribute('role') + ' "' + String(e.getAttribute('aria-label') || buttonText(e)).slice(0, 50) + '"' +
