@@ -569,7 +569,13 @@
       else if (body.get) name = body.get('fb_api_req_friendly_name');
     });
     if (!name || !/Mutation$/.test(name)) return null;
-    if (mutations.length < 40) mutations.push(name);
+    // Never let the record get in the way of the request itself.
+    safely(function () {
+      if (mutations.length < 40) mutations.push(name);
+      var variables = typeof body === 'string' ? new URLSearchParams(body).get('variables') : body.get('variables');
+      var chosen = /feedback_reaction_id\W+(\d+)/.exec(String(variables));
+      note('sends ' + name + (chosen ? ' ' + chosen[1] : ''));
+    });
     if (/FeedbackReact/.test(name)) return 'react';
     return /CreateComment|CommentCreate/.test(name) ? 'comment' : null;
   }
@@ -577,6 +583,7 @@
   function answered(kind, status, text) {
     var ok = status === 200 && !/"errors"\s*:\s*\[/.test(text || '');
     answers[kind][ok ? 'ok' : 'failed']++;
+    note('answer ' + status + (ok ? ' ok' : ' refused'));
   }
 
   var nativeSend = XMLHttpRequest.prototype.send;
@@ -705,7 +712,7 @@
   };
 
   function orderButton() {
-    return buttonsIn(document, function (text) {
+    return buttonsIn(scope(), function (text) {
       return text.length < 30 && Object.keys(ORDERS).some(function (name) { return ORDERS[name].test(text); });
     })[0];
   }
@@ -728,8 +735,8 @@
   var REPLY_BUTTON = /^(reply|απάντηση|απαντήστε)$/i;
   var COMMENT_BOX = /comment|σχόλι|σχολί/i;
   var REPLY_BOX = /reply|απάντ|απαντ/i;
-  var SEND_BUTTON = /^(comment|post comment|reply|post|σχόλιο|δημοσίευση|δημοσίευση σχολίου|απάντηση)$/i;
-  var OPENS_BOX = /^(comment|leave a comment|σχόλιο|σχολιάστε)$/i;
+  var SEND_BUTTON = /^(post comment|δημοσίευση σχολίου)$/i;
+  var OPENS_BOX = /^(comment|comment on .+|leave a comment|σχόλιο|σχολιάστε)$/i;
 
   var action = 'idle';
 
@@ -746,6 +753,20 @@
     var name = text.replace(REMOVES, '');
     for (var i = 0; i < REACTION_NAMES.length; i++) if (REACTION_NAMES[i].test(name)) return i;
     return -1;
+  }
+
+  // What a like button says about the user's reaction: its number, -1 for none, or null
+  // for a button that is something else. On a comment or reel it is called "Like", on a
+  // post "React with Like to <name>'s post" (both from captures); with a reaction given,
+  // "Remove Love", on a post presumably followed by the same tail.
+  function reactionShown(text) {
+    if (REMOVES.test(text)) {
+      var word = /^\S+\s+(\S+)/.exec(text);
+      var given = reactionOf(text);
+      if (given < 0 && word) given = reactionOf(word[1]);
+      return given >= 0 ? given : null;
+    }
+    return reactionOf(text) === 0 || /^react with like\b/i.test(text) ? -1 : null;
   }
 
   function linkedComment(anchor) {
@@ -773,13 +794,16 @@
       });
   }
 
-  // A permalink often opens as a dialog over the group or page, which has its own buttons.
+  // A post opens as a dialog in a dialog, over the home feed with its own posts, buttons and
+  // comments (from a capture). The inner one is the post.
   function scope() {
     var dialogs = all(document, '[role="dialog"]').filter(function (dialog) {
-      return shown(dialog) && dialog.querySelector('[role="button"], [role="textbox"]') &&
-        dialog.querySelector('[role="article"], [role="textbox"]');
+      return shown(dialog) && dialog.querySelector('[role="article"], [role="textbox"]');
     });
-    return dialogs.length === 1 ? dialogs[0] : document;
+    var inner = dialogs.filter(function (dialog) {
+      return !dialogs.some(function (other) { return other !== dialog && dialog.contains(other); });
+    });
+    return inner.length === 1 ? inner[0] : document;
   }
 
   var POST_LINK = /\/(posts|permalink|videos|photos?|reel)[\/.]|story_fbid=|[?&]fbid=|[?&]v=/;
@@ -831,6 +855,11 @@
       marks.some(function (mark) { return location.pathname.indexOf(mark) >= 0; });
   }
 
+  function isItsDialog(dialog, marks) {
+    var has = function (address) { return marks.some(function (mark) { return address.indexOf(mark) >= 0; }); };
+    return has(location.href) && all(dialog, 'a[href]').some(function (anchor) { return has(anchor.href); });
+  }
+
   // The one candidate that belongs to the wanted post, or nothing: a wrong press is worse
   // than none.
   function ofWantedPost(candidates) {
@@ -838,6 +867,11 @@
     // The reel in the address comes first, the next one starts below it and is often on
     // screen too (from a capture). Nothing here scrolls, so that order holds.
     if (isItsReel(marks)) return candidates.filter(onScreen)[0] || null;
+    // The page's address is the post's and so are the links in the dialog it opened.
+    var dialog = scope();
+    if (dialog !== document && candidates.length === 1 && dialog.contains(candidates[0]) && isItsDialog(dialog, marks)) {
+      return candidates[0];
+    }
     var verdicts = candidates.map(function (c) { return besideWanted(c, marks, candidates); });
     var sure = candidates.filter(function (c, index) { return verdicts[index] === true; });
     if (sure.length === 1) return sure[0];
@@ -857,11 +891,7 @@
     var root = key ? articleOf(key) : scope();
     if (!root) return null;
     var buttons = all(root, '[role="button"]').filter(function (button) {
-      var text = labelOf(button);
-      if (!shown(button) || inPicker(button)) return false;
-      var reaction = reactionOf(text);
-      // Unreacted it says "Like"; reacted, "Remove Love" and the like.
-      if (!(REMOVES.test(text) ? reaction >= 0 : reaction === 0)) return false;
+      if (!shown(button) || inPicker(button) || reactionShown(labelOf(button)) === null) return false;
       // In a comment, its own article only: replies nest inside.
       return key ? button.closest('[role="article"]') === root : !isInComment(button);
     });
@@ -878,6 +908,27 @@
     });
   }
 
+  // Steps and requests of the last actions with their times, for the diagnostics.
+  var trace = [];
+
+  function note(what) {
+    trace.push((Date.now() % 1000000) + ' ' + what);
+    if (trace.length > 60) trace.shift();
+  }
+
+  // The events of one real press: some of Facebook's controls act on the earlier ones.
+  function press(element) {
+    note('press "' + labelOf(element).slice(0, 40) + '"');
+    var box = element.getBoundingClientRect();
+    [['pointerdown', 1], ['mousedown', 1], ['pointerup', 0], ['mouseup', 0]].forEach(function (step) {
+      var Kind = step[0].indexOf('pointer') === 0 && window.PointerEvent ? window.PointerEvent : MouseEvent;
+      element.dispatchEvent(new Kind(step[0], { bubbles: true, cancelable: true, view: window, pointerType: 'mouse',
+        isPrimary: true, button: 0, buttons: step[1],
+        clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }));
+    });
+    element.click();
+  }
+
   // Tries until it gives something, for as long as a slow page may take.
   function waitFor(find, timeoutMs, then, otherwise, meanwhile) {
     var waited = 0;
@@ -892,21 +943,27 @@
     })();
   }
 
-  // Presses something and waits for Facebook to answer the request that follows.
-  function confirm(kind, press, timeoutMs) {
+  // Presses something and waits for Facebook to answer the request that follows. Failing
+  // that, [shows] may tell from the page itself, which takes back what was refused.
+  function confirm(kind, act, timeoutMs, shows) {
     var before = { ok: answers[kind].ok, failed: answers[kind].failed };
-    press();
+    act();
     waitFor(function () {
       if (answers[kind].failed > before.failed) return 'failed:refused';
       return answers[kind].ok > before.ok ? 'done' : null;
-    }, timeoutMs, function (result) { action = result; }, function () { action = 'unconfirmed'; });
+    }, timeoutMs, function (result) { action = result; }, function () {
+      var seen = false;
+      safely(function () { seen = !!shows && shows(); });
+      note('no answer; page shows it: ' + seen);
+      action = seen ? 'done' : 'unconfirmed';
+    });
   }
 
   // Further comments are on their way only when asked for.
   function lookFurther() { window.__ffwFeed.moreComments(); }
 
   // "React", or "Change Like reaction" once there is one: opens the row and nothing else.
-  var OPENER = /^(react|change .+ reaction|αντίδραση|αλλαγή .+)$/i;
+  var OPENER = /^(react|react to .+|change .+ reaction.*|αντίδραση|αλλαγή .+)$/i;
 
   function openerBeside(button) {
     var node = button.parentElement;
@@ -918,25 +975,50 @@
     return null;
   }
 
+  function closePicker() {
+    var open = all(document, '[role="dialog"]').filter(function (dialog) {
+      return shown(dialog) && /^(reactions|αντιδράσεις)$/i.test(dialog.getAttribute('aria-label') || '');
+    });
+    if (!open.length) return false;
+    var close = all(document, '[role="button"]').filter(function (button) {
+      return shown(button) && /^close reactions$/i.test(labelOf(button));
+    })[0];
+    if (close) press(close);
+    else document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
+    return true;
+  }
+
   function react(key, wanted) {
+    var closing = false;
+    safely(function () { closing = closePicker(); });
+    if (closing) setTimeout(function () { safely(function () { reactNow(key, wanted); }); }, 700);
+    else reactNow(key, wanted);
+  }
+
+  function reactNow(key, wanted) {
+    note('react ' + (key || 'post') + ' ' + wanted);
+    var holds = function () {
+      var now = reactButton(key);
+      return !!now && reactionShown(labelOf(now)) === wanted;
+    };
     waitFor(function () { return reactButton(key); }, 12000, function (button) {
-      var text = labelOf(button);
-      var current = REMOVES.test(text) ? reactionOf(text) : -1;
+      var current = reactionShown(labelOf(button));
+      note('found "' + labelOf(button).slice(0, 50) + '"');
       if (wanted < 0) {
         if (current < 0) { action = 'done'; return; }
-        confirm('react', function () { button.click(); }, 10000);
+        confirm('react', function () { press(button); }, 15000, holds);
         return;
       }
       if (wanted === current) { action = 'done'; return; }
       if (wanted === 0 && current < 0) {
-        confirm('react', function () { button.click(); }, 10000);
+        confirm('react', function () { press(button); }, 15000, holds);
         return;
       }
       // Only a row that appears now counts, not one left open elsewhere on the page.
       var before = new Set(all(document, '[role="button"]'));
       var opener = openerBeside(button);
       var tries = 0;
-      if (opener) opener.click(); else hover(button);
+      if (opener) press(opener); else hover(button);
       waitFor(function () {
         // Resting the pointer on the button opens it as well.
         if (++tries === 12) hover(button);
@@ -945,7 +1027,7 @@
             !REMOVES.test(labelOf(option)) && reactionOf(labelOf(option)) === wanted;
         })[0];
       }, 8000, function (option) {
-        confirm('react', function () { option.click(); }, 10000);
+        confirm('react', function () { press(option); }, 15000, holds);
       }, function () {
         probed = all(document, '[role="button"], [role="menuitem"]')
           .filter(function (e) { return !before.has(e); }).map(labelOf).slice(0, 20);
@@ -983,11 +1065,17 @@
   }
 
   function send(box) {
-    var form = box.closest('form');
-    var button = form && all(form, '[role="button"]').filter(function (candidate) {
-      return SEND_BUTTON.test(labelOf(candidate)) && candidate.getAttribute('aria-disabled') !== 'true';
-    }).pop();
-    if (button) { button.click(); return; }
+    for (var node = box.parentElement, level = 0; node && level < 12; node = node.parentElement, level++) {
+      // From here on it takes in another box, whose button this could be.
+      if (all(node, '[role="textbox"]').length > 1) break;
+      var found = all(node, '[role="button"]').filter(function (candidate) {
+        return SEND_BUTTON.test(labelOf(candidate)) && shown(candidate) && !inPicker(candidate) &&
+          candidate.getAttribute('aria-disabled') !== 'true';
+      });
+      if (found.length === 1) { press(found[0]); return; }
+      if (found.length) break;
+    }
+    note('enter');
     var enter = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
     box.dispatchEvent(new KeyboardEvent('keydown', enter));
     box.dispatchEvent(new KeyboardEvent('keyup', enter));
@@ -1022,15 +1110,18 @@
       })[0];
     }, 12000, function (button) {
       var before = new Set(boxes());
-      button.click();
+      press(button);
       waitFor(function () {
         var now = boxes();
         var fresh = now.filter(function (box) { return !before.has(box); });
         if (fresh.length === 1) return fresh[0];
         // One that was already open for this thread takes the focus instead.
-        var author = (sentComments[key] || {}).author;
+        // "Reply to Ann…" under "Comment by Ann 2 hours ago" (from a capture).
+        var article = articleOf(key);
+        var whose = article ? article.getAttribute('aria-label') || '' : '';
         var named = now.filter(function (box) {
-          return author && /^(reply to|απάντηση σε|απάντηση προς)\s/i.test(boxLabel(box)) && boxLabel(box).indexOf(author) >= 0;
+          var name = /^(?:reply to|απάντηση (?:σε|προς))\s+(.+?)(?:…|\.\.\.)?\s*$/i.exec(box.getAttribute('aria-label') || '');
+          return name && whose.indexOf(' ' + name[1] + ' ') >= 0;
         });
         if (named.length === 1) return named[0];
         var focused = now.filter(function (box) { return box === document.activeElement; })[0];
@@ -1069,7 +1160,7 @@
   window.__ffwFeed = {
     // Rests the pointer on the first "Like" to see what appears. Presses nothing.
     probe: function () {
-      var like = all(document, '[role="button"]').filter(function (e) { return shown(e) && reactionOf(labelOf(e)) === 0; })[0];
+      var like = reactButton(null);
       if (!like) return 'no like';
       var before = new Set(all(document, '[role="button"]'));
       hover(like);
@@ -1111,10 +1202,14 @@
         if (opener) { reelOpened = true; opener.click(); return; }
         var articles = all(document, '[role="article"]').filter(shown);
         if (articles.length) articles[articles.length - 1].scrollIntoView({ block: 'nearest' });
+      } else if (scope() !== document) {
+        // Scrolling the page would load the feed behind the dialog instead.
+        var own = all(scope(), '[role="article"]').filter(shown);
+        if (own.length) own[own.length - 1].scrollIntoView({ block: 'end' });
       } else {
         window.scrollTo(0, document.documentElement.scrollHeight);
       }
-      var buttons = buttonsIn(document, asksForComments);
+      var buttons = buttonsIn(scope(), asksForComments);
       if (buttons.length) buttons[buttons.length - 1].click();
     },
     // Climbs from the comment until something around it holds its "view replies" button,
@@ -1158,7 +1253,7 @@
           .slice(0, 80).map(function (e) {
             return e.getAttribute('role') + ':' + String(e.getAttribute('aria-label') || '').slice(0, 40);
           })) +
-        '\nlast action: ' + action + ' answers: ' + JSON.stringify(answers) + '\nrequests: ' + mutations.join(' ')) +
+        '\nlast action: ' + action + ' answers: ' + JSON.stringify(answers) + '\nrequests: ' + mutations.join(' ') + '\ntrace:\n' + trace.join('\n')) +
         '\n\n' + samples.map(skeleton).join('\n\n=====\n\n');
     },
   };
