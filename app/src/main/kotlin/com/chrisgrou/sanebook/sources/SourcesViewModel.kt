@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.chrisgrou.sanebook.feed.CommentSort
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -18,6 +19,7 @@ private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 private val SOURCES_KEY = stringSetPreferencesKey("sources")
 private val LAYOUT_KEY = stringPreferencesKey("feed_layout")
 
+private val COMMENT_SORT_KEY = stringPreferencesKey("comment_sort")
 private val THEME_KEY = stringPreferencesKey("theme")
 
 enum class ThemeChoice(val label: String) { System("Όπως το κινητό"), Light("Φωτεινό"), Dark("Σκούρο") }
@@ -53,6 +55,15 @@ class SourcesViewModel(application: Application) : AndroidViewModel(application)
 
     fun setLayout(layout: FeedLayout) {
         viewModelScope.launch { store.edit { it[LAYOUT_KEY] = layout.name } }
+    }
+
+    /** The order a post's comments open in. */
+    val commentSort: StateFlow<CommentSort> = store.data
+        .map { saved -> CommentSort.entries.find { it.name == saved[COMMENT_SORT_KEY] } ?: CommentSort.Top }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, CommentSort.Top)
+
+    fun setCommentSort(sort: CommentSort) {
+        viewModelScope.launch { store.edit { it[COMMENT_SORT_KEY] = sort.name } }
     }
 
     val theme: StateFlow<ThemeChoice> = store.data

@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import org.json.JSONObject
 import org.json.JSONTokener
 
 const val FACEBOOK_ORIGIN = "https://www.facebook.com"
@@ -36,10 +37,13 @@ fun createPageReader(
     context: Context,
     handlePosts: (List<FeedPost>) -> Unit = {},
     handleComments: ((List<PostComment>) -> Unit)? = null,
+    /** The post whose comments are wanted: its page holds other posts' too. */
+    post: FeedPost? = null,
     handleLogin: () -> Unit,
 ): WebView {
     val reads = if (handleComments != null) "comments" else "posts"
-    val script = "window.__ffwReads = '$reads';\n" +
+    val wanted = post?.let { JSONObject().put("id", it.id).putOpt("target", it.target).toString() } ?: "null"
+    val script = "window.__ffwReads = '$reads';\nwindow.__ffwPost = $wanted;\n" +
         context.assets.open("feed_reader.js").bufferedReader().use { it.readText() }
     val documentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
     return WebView(context).apply {

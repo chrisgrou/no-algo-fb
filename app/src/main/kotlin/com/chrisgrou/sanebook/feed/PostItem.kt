@@ -3,8 +3,10 @@ package com.chrisgrou.sanebook.feed
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.text.format.DateUtils
 import android.util.Patterns
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -27,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -94,6 +97,7 @@ fun PostItem(
     isListed: Boolean? = null,
     onAdd: () -> Unit = {},
     onRemove: () -> Unit = {},
+    onOpenShared: (FeedPost) -> Unit = {},
 ) {
     val press = Modifier.pressable(onTap = onOpen, onHold = onLongPress)
     if (layout == FeedLayout.Compact) {
@@ -110,8 +114,9 @@ fun PostItem(
             if (onOpen != null) PostMenu(post, isListed, onOpenLink, onAdd, onRemove)
         }
         BodyContent(post.body, fullText, onOpen, onLongPress, onOpenLink, onOpenMedia)
-        post.shared?.let { SharedPost(it, fullText, onOpen, onLongPress, onOpenLink, onOpenMedia, onOpenSource) }
-        PostFooter(post)
+        post.shared?.let { SharedPost(it, fullText, onOpenShared, onLongPress, onOpenLink, onOpenMedia, onOpenSource) }
+        // The open post has the count over its comments.
+        if (onOpen != null || post.myReaction != null) PostFooter(post, showComments = onOpen != null)
     }
 }
 
@@ -132,42 +137,66 @@ fun Modifier.pressable(onTap: (() -> Unit)?, onHold: (() -> Unit)?): Modifier {
     )
 }
 
+/** The post someone shared, inside theirs. A tap opens it on its own, with its comments. */
 @Composable
 fun SharedPost(
     shared: PostBody,
     fullText: Boolean,
-    onOpen: (() -> Unit)?,
+    onOpenShared: (FeedPost) -> Unit,
     onLongPress: (() -> Unit)?,
     onOpenLink: (String) -> Unit,
     onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
     onOpenSource: (PostSource) -> Unit,
 ) {
+    val post = shared.asPost()
+    val open: (() -> Unit)? = post?.let { { onOpenShared(it) } }
     Column(
         Modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .pressable(onTap = open, onHold = onLongPress)
             .padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        shared.author?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier
-                    .clickable(enabled = shared.authorUrl != null) { shared.authorSource()?.let(onOpenSource) }
-                    .padding(horizontal = 16.dp),
-            )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                shared.author?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.clickable(enabled = shared.authorUrl != null) {
+                            shared.authorSource()?.let(onOpenSource)
+                        },
+                    )
+                }
+                post?.group?.let { group ->
+                    Text(
+                        group,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clickable { post.groupSource()?.let(onOpenSource) },
+                    )
+                }
+            }
+            if (open != null) {
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = "Άνοιγμα του ποστ",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
-        BodyContent(shared, fullText, onOpen, onLongPress, onOpenLink, onOpenMedia)
+        BodyContent(shared, fullText, open, onLongPress, onOpenLink, onOpenMedia)
     }
 }
 
 /** A group's picture with a small one of who wrote on its corner; otherwise the person or
  *  page alone, round. */
 @Composable
-fun PostAvatar(post: FeedPost, byAuthor: Boolean, onOpenSource: (PostSource) -> Unit, size: Dp = 42.dp) {
+fun PostAvatar(post: FeedPost, byAuthor: Boolean, onOpenSource: (PostSource) -> Unit, size: Dp = 38.dp) {
     val asGroup = post.group != null && !byAuthor
     val author = post.body.authorSource()
     val main = if (asGroup) post.groupSource() else author
@@ -193,7 +222,7 @@ fun PostAvatar(post: FeedPost, byAuthor: Boolean, onOpenSource: (PostSource) -> 
                     picture = post.body.authorPicture,
                     shape = CircleShape,
                     modifier = Modifier.clickable(enabled = author != null) { author?.let(onOpenSource) },
-                    size = 20.dp,
+                    size = 18.dp,
                     textStyle = MaterialTheme.typography.labelSmall,
                 )
             }
@@ -431,15 +460,20 @@ fun SourceAction(source: String, isSource: Boolean, onAdd: () -> Unit, onRemove:
 
 /** Null when the time isn't known. */
 @Composable
-fun relativeTime(seconds: Long): String? = remember(seconds) {
-    if (seconds == 0L) {
-        null
-    } else {
-        DateUtils.getRelativeTimeSpanString(
-            seconds * 1000,
-            System.currentTimeMillis(),
-            DateUtils.MINUTE_IN_MILLIS,
-        ).toString()
+fun relativeTime(seconds: Long): String? = remember(seconds) { shortTime(seconds, System.currentTimeMillis()) }
+
+fun shortTime(seconds: Long, now: Long): String? {
+    if (seconds == 0L) return null
+    val minutes = (now / 1000 - seconds) / 60
+    return when {
+        minutes < 1 -> "τώρα"
+        minutes < 60 -> "$minutes΄"
+        minutes < 24 * 60 -> "${minutes / 60} ώ."
+        minutes < 7 * 24 * 60 -> "${minutes / (24 * 60)} ημ."
+        else -> {
+            val pattern = if (minutes < 330L * 24 * 60) "d MMM" else "d MMM yyyy"
+            SimpleDateFormat(pattern, Locale("el")).format(Date(seconds * 1000))
+        }
     }
 }
 
@@ -663,21 +697,30 @@ fun LinkCard(link: FeedLink, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun PostFooter(post: FeedPost) {
+private fun PostFooter(post: FeedPost, showComments: Boolean) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(
-            when (val comments = post.comments ?: 0) {
-                0 -> "Κανένα σχόλιο"
-                1 -> "1 σχόλιο"
-                else -> "$comments σχόλια"
-            },
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (showComments) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(
+                    Icons.Outlined.ChatBubbleOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
+                )
+                Text(
+                    when (val comments = post.comments ?: 0) {
+                        1 -> "1 σχόλιο"
+                        else -> "$comments σχόλια"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         MyReaction(post.myReaction, 22.dp)
     }
 }

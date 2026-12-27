@@ -25,7 +25,17 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build APK
-        run: ./gradlew assembleRelease --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew assembleRelease --stacktrace 2>&1 | tee build.log
+
+      # Pictures of the screens. They never hold back a build of the app itself.
+      - name: Screenshots
+        id: shots
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee shots.log
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -59,5 +69,21 @@ jobs:
             -R "${{ github.repository }}" \
             --title "SaneBook Next (#${GITHUB_RUN_NUMBER})" \
             --notes "$notes" \
+            --prerelease \
+            --target "${{ github.sha }}"
+
+      # Their own release: the app's update check reads "next-latest" and nothing else.
+      - name: Publish screenshots and logs
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/sanebook-next'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=$(ls app/build/shots/*.png build.log shots.log 2>/dev/null || true)
+          [ -n "$files" ] || exit 0
+          gh release delete next-screenshots --yes --cleanup-tag -R "${{ github.repository }}" || true
+          gh release create next-screenshots $files \
+            -R "${{ github.repository }}" \
+            --title "Screenshots (#${GITHUB_RUN_NUMBER})" \
+            --notes "Screens drawn by the build's tests, with made-up posts, and the build's output." \
             --prerelease \
             --target "${{ github.sha }}"

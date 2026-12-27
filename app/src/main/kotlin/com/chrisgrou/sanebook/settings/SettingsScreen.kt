@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -29,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.chrisgrou.sanebook.BuildConfig
+import com.chrisgrou.sanebook.feed.CommentSort
 import com.chrisgrou.sanebook.sources.SourcesViewModel
 import com.chrisgrou.sanebook.sources.ThemeChoice
 import com.chrisgrou.sanebook.update.UpdateDialogHost
@@ -46,6 +48,7 @@ fun SettingsScreen(
 ) {
     val sources by sourcesViewModel.sources.collectAsState()
     val theme by sourcesViewModel.theme.collectAsState()
+    val commentSort by sourcesViewModel.commentSort.collectAsState()
     val updateState by updateViewModel.state.collectAsState()
 
     BackHandler(onBack = onBack)
@@ -83,6 +86,21 @@ fun SettingsScreen(
                     }
                 },
                 leadingContent = { Icon(Icons.Filled.DarkMode, contentDescription = null) },
+            )
+            ListItem(
+                headlineContent = { Text("Σειρά σχολίων") },
+                supportingContent = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CommentSort.entries.forEach { option ->
+                            FilterChip(
+                                selected = option == commentSort,
+                                onClick = { sourcesViewModel.setCommentSort(option) },
+                                label = { Text(option.label) },
+                            )
+                        }
+                    }
+                },
+                leadingContent = { Icon(Icons.Filled.SwapVert, contentDescription = null) },
             )
             ListItem(
                 headlineContent = { Text("Έλεγχος για ενημερώσεις") },

@@ -1,0 +1,143 @@
+package com.chrisgrou.sanebook
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
+import com.chrisgrou.sanebook.feed.CommentItem
+import com.chrisgrou.sanebook.feed.CommentRow
+import com.chrisgrou.sanebook.feed.CommentSort
+import com.chrisgrou.sanebook.feed.FeedPost
+import com.chrisgrou.sanebook.feed.FeedTopBar
+import com.chrisgrou.sanebook.feed.FeedView
+import com.chrisgrou.sanebook.feed.PostBody
+import com.chrisgrou.sanebook.feed.PostComment
+import com.chrisgrou.sanebook.feed.PostDivider
+import com.chrisgrou.sanebook.feed.PostItem
+import com.chrisgrou.sanebook.feed.PostPreview
+import com.chrisgrou.sanebook.feed.ReplyBar
+import com.chrisgrou.sanebook.feed.SortRow
+import com.chrisgrou.sanebook.sources.FeedLayout
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Pictures of the real screens with made-up posts, to hold against the mock-ups. CI
+ *  attaches them to the "next-screenshots" release. */
+@OptIn(ExperimentalRoborazziApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w393dp-h851dp-440dpi")
+class ScreenshotTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val now = System.currentTimeMillis() / 1000
+
+    private fun body(author: String?, text: String) =
+        PostBody(author, null, "https://www.facebook.com/x", text, emptyList(), null)
+
+    private fun post(
+        id: String,
+        author: String,
+        text: String,
+        group: String? = null,
+        minutes: Long = 25,
+        reaction: Int? = null,
+        shared: PostBody? = null,
+    ) = FeedPost(
+        id = id,
+        body = body(author, text),
+        group = group,
+        groupPicture = null,
+        groupUrl = group?.let { "https://www.facebook.com/groups/1" },
+        timeSeconds = now - minutes * 60,
+        url = "https://www.facebook.com/$id",
+        target = null,
+        myReaction = reaction,
+        comments = 12,
+        shared = shared,
+    )
+
+    private val posts = listOf(
+        post("1", "Νίκος Α.", "Τελείωσα την εγκατάσταση στη σκεπή, 6 πάνελ των 450 W με υβριδικό inverter.", "Φωτοβολταϊκά DIY"),
+        post("2", "NotATeslaApp", "Η νέα έκδοση φέρνει αλλαγές στον προγραμματισμό φόρτισης.", minutes = 40, reaction = 1),
+        post("3", "Redopinion", "Πάμε!", minutes = 75, shared = body("Olympiacos B.C.", "Let's do this!")),
+    )
+
+    private fun shoot(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
+        compose.setContent { SaneBookTheme(dark) { Surface(Modifier.fillMaxSize()) { content() } } }
+        compose.waitForIdle()
+        captureScreenRoboImage("build/shots/$name.png")
+    }
+
+    @Composable
+    private fun Feed(layout: FeedLayout) {
+        Column {
+            FeedTopBar(FeedView.Following, layout, {}, {}, {}, {}, {})
+            posts.forEach { post ->
+                PostItem(
+                    post = post,
+                    layout = layout,
+                    onOpen = {},
+                    onOpenLink = {},
+                    onOpenMedia = { _, _ -> },
+                    onOpenSource = {},
+                    isListed = post.id != "2",
+                )
+                PostDivider(layout)
+            }
+        }
+    }
+
+    @Test
+    fun feedLarge() = shoot("feed-large") { Feed(FeedLayout.Large) }
+
+    @Test
+    fun feedList() = shoot("feed-list") { Feed(FeedLayout.Compact) }
+
+    @Test
+    fun feedDark() = shoot("feed-dark", dark = true) { Feed(FeedLayout.Large) }
+
+    @Test
+    fun preview() = shoot("preview") {
+        Feed(FeedLayout.Large)
+        PostPreview(
+            post = posts[0],
+            byAuthor = false,
+            isListed = true,
+            onDismiss = {},
+            onOpen = {},
+            onOpenSource = {},
+            onOpenLink = {},
+            onOpenMedia = { _, _ -> },
+            onOpenShared = {},
+        )
+    }
+
+    @Test
+    fun comments() = shoot("comments") {
+        fun comment(id: String, author: String, text: String, reaction: Int? = null) =
+            PostComment(id, null, body(author, text), now - 600, reaction, 0)
+        Column {
+            Column(Modifier.weight(1f)) {
+                PostItem(posts[0], onOpen = null, onOpenLink = {}, onOpenMedia = { _, _ -> }, onOpenSource = {})
+                SortRow(12, CommentSort.Top) {}
+                listOf(
+                    CommentRow(comment("a", "Γιώργος Π.", "Πολύ καθαρό! Τι inverter είναι;", 0), 0, 0),
+                    CommentRow(comment("b", "Laura M.", "Ένα υβριδικό των 5 kW."), 1, 0),
+                    CommentRow(comment("c", "Ελένη Τ.", "Πόσο κόστισαν όλα μαζί, αν επιτρέπεται;"), 0, 0),
+                ).forEach { CommentItem(it, {}, {}, {}, { _, _ -> }) }
+            }
+            ReplyBar {}
+        }
+    }
+}

@@ -61,6 +61,7 @@ fun PostPreview(
     onOpenSource: (PostSource) -> Unit,
     onOpenLink: (String) -> Unit,
     onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
+    onOpenShared: (FeedPost) -> Unit,
     onAdd: () -> Unit = {},
     onRemove: () -> Unit = {},
 ) {
@@ -114,13 +115,17 @@ fun PostPreview(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 BodyContent(post.body, true, open, null, openLink, openMedia)
-                post.shared?.let { SharedPost(it, true, open, null, openLink, openMedia, openSource) }
+                post.shared?.let { shared ->
+                    SharedPost(shared, true, { leave { onOpenShared(it) } }, null, openLink, openMedia, openSource)
+                }
             }
         },
         actions = {
             val author = post.body.authorSource()
             // Takes what the buttons leave, so a long name can't push them out.
-            Box(Modifier.weight(1f)) { if (author != null) ProfileChip(author) { openSource(author) } }
+            Box(Modifier.weight(1f)) {
+                ProfileChip(post.body.author, post.body.authorPicture, author?.let { { openSource(it) } })
+            }
             CopyButton(post.body.text.ifBlank { post.shared?.text.orEmpty() })
             FilledTonalButton(onClick = open) {
                 Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -150,12 +155,18 @@ fun CommentPreview(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    comment.body.author.orEmpty(),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
+                Row(
+                    Modifier.padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Avatar(comment.body.author.orEmpty(), comment.body.authorPicture, CircleShape, size = 32.dp)
+                    Text(
+                        comment.body.author.orEmpty(),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
                 BodyContent(
                     comment.body,
                     true,
@@ -168,7 +179,13 @@ fun CommentPreview(
         },
         actions = {
             val author = comment.body.authorSource()
-            Box(Modifier.weight(1f)) { if (author != null) ProfileChip(author) { leave { onOpenSource(author) } } }
+            Box(Modifier.weight(1f)) {
+                ProfileChip(
+                    comment.body.author,
+                    comment.body.authorPicture,
+                    author?.let { { leave { onOpenSource(it) } } },
+                )
+            }
             CopyButton(comment.body.text)
         },
     )
@@ -210,7 +227,11 @@ private fun Held(
                         .weight(1f, fill = false)
                         .clickable(remember { MutableInteractionSource() }, indication = null) {},
                 ) { Column(content = card) }
-                Surface(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Row(
                         Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -223,27 +244,31 @@ private fun Held(
     }
 }
 
+/** Who wrote. Shown even where Facebook gives nowhere to go. */
 @Composable
-private fun ProfileChip(author: PostSource, onClick: () -> Unit) {
+private fun ProfileChip(name: String?, picture: String?, onClick: (() -> Unit)?) {
+    if (name == null) return
     Row(
-        Modifier.clickable(onClick = onClick).padding(8.dp),
+        Modifier.clickable(enabled = onClick != null) { onClick?.invoke() }.padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Avatar(author.name, author.picture, CircleShape, size = 28.dp, textStyle = MaterialTheme.typography.labelMedium)
+        Avatar(name, picture, CircleShape, size = 28.dp, textStyle = MaterialTheme.typography.labelMedium)
         Text(
-            author.name,
+            name,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        Icon(
-            Icons.Filled.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
+        if (onClick != null) {
+            Icon(
+                Icons.Filled.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 

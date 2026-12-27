@@ -4,7 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -165,19 +165,14 @@ fun FeedScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { ViewTitle(view, layout, { feeds.view = it }, sourcesViewModel::setLayout) },
-                actions = {
-                    IconButton(onClick = onSearch) {
-                        Icon(Icons.Filled.Search, contentDescription = "Αναζήτηση")
-                    }
-                    IconButton(onClick = { onOpenLink(NOTIFICATIONS_URL) }) {
-                        Icon(Icons.Outlined.Notifications, contentDescription = "Ειδοποιήσεις")
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Ρυθμίσεις")
-                    }
-                },
+            FeedTopBar(
+                view = view,
+                layout = layout,
+                onView = { feeds.view = it },
+                onLayout = sourcesViewModel::setLayout,
+                onSearch = onSearch,
+                onNotifications = { onOpenLink(NOTIFICATIONS_URL) },
+                onSettings = onOpenSettings,
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -221,6 +216,7 @@ fun FeedScreen(
                                 onOpenLink = onOpenLink,
                                 onOpenMedia = { media, tapped -> onOpenMedia(post, media, tapped) },
                                 isListed = post.source in listed,
+                                onOpenShared = onOpenPost,
                                 onAdd = { changeSource(post.source, add = true) },
                                 onRemove = { changeSource(post.source, add = false) },
                             )
@@ -249,6 +245,7 @@ fun FeedScreen(
             isListed = post.source in listed,
             onDismiss = { preview = null },
             onOpen = { onOpenPost(post) },
+            onOpenShared = onOpenPost,
             onOpenSource = onOpenSource,
             onOpenLink = onOpenLink,
             onOpenMedia = { media, tapped -> onOpenMedia(post, media, tapped) },
@@ -256,6 +253,33 @@ fun FeedScreen(
             onRemove = { changeSource(post.source, add = false) },
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun FeedTopBar(
+    view: FeedView,
+    layout: FeedLayout,
+    onView: (FeedView) -> Unit,
+    onLayout: (FeedLayout) -> Unit,
+    onSearch: () -> Unit,
+    onNotifications: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    TopAppBar(
+        title = { ViewTitle(view, layout, onView, onLayout) },
+        actions = {
+            IconButton(onClick = onSearch) {
+                Icon(Icons.Outlined.Search, contentDescription = "Αναζήτηση")
+            }
+            IconButton(onClick = onNotifications) {
+                Icon(Icons.Outlined.Notifications, contentDescription = "Ειδοποιήσεις")
+            }
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Outlined.Settings, contentDescription = "Ρυθμίσεις")
+            }
+        },
+    )
 }
 
 /** Which view this is, as the title; the other views and the two layouts drop down from it. */
@@ -310,7 +334,7 @@ private fun Choice(label: String, chosen: Boolean, onClick: () -> Unit) {
 @Composable
 fun PostDivider(layout: FeedLayout) {
     if (layout == FeedLayout.Large) {
-        HorizontalDivider(thickness = 6.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        HorizontalDivider(thickness = 7.dp, color = MaterialTheme.colorScheme.surfaceVariant)
     } else {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }

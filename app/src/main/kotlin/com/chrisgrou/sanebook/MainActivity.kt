@@ -135,7 +135,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
         }
     }
 
-    fun openPost(from: Screen, post: FeedPost) = open(from) { Screen.Post(CommentsController(context, post)) }
+    fun openPost(from: Screen, post: FeedPost) = open(from) { Screen.Post(CommentsController(context, post, sourcesViewModel.commentSort.value)) }
 
     fun openSource(from: Screen, source: PostSource) =
         open(from) { Screen.Source(source, FeedController(context, FeedPage.of(source))) }
@@ -182,6 +182,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
                 onBack = { back(current) },
                 onLogin = { startAt(Screen.Login) },
                 onOpenSource = { openSource(current, it) },
+                onOpenPost = { openPost(current, it) },
                 onOpenLink = { open(current) { Screen.Web(it) } },
                 onOpenMedia = { media, tapped -> openMedia(current, current.comments.post.url, media, tapped) },
                 onSendDiagnostics = {

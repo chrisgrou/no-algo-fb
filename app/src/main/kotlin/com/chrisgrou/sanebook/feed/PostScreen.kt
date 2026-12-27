@@ -2,8 +2,10 @@ package com.chrisgrou.sanebook.feed
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -64,6 +67,7 @@ fun PostScreen(
     onBack: () -> Unit,
     onLogin: () -> Unit,
     onOpenSource: (PostSource) -> Unit,
+    onOpenPost: (FeedPost) -> Unit,
     onOpenLink: (String) -> Unit,
     onOpenMedia: (List<FeedMedia>, FeedMedia) -> Unit,
     onSendDiagnostics: () -> Unit,
@@ -116,16 +120,7 @@ fun PostScreen(
                 },
             )
         },
-        bottomBar = {
-            post.url?.let { url ->
-                Surface(tonalElevation = 2.dp) {
-                    TextButton(
-                        onClick = { onOpenLink(url) },
-                        modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
-                    ) { Text("Like ή σχόλιο στο Facebook") }
-                }
-            }
-        },
+        bottomBar = { post.url?.let { url -> ReplyBar(onClick = { onOpenLink(url) }) } },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             HiddenPage(
@@ -143,10 +138,16 @@ fun PostScreen(
                             onOpenSource = onOpenSource,
                             onOpenLink = onOpenLink,
                             onOpenMedia = onOpenMedia,
+                            onOpenShared = onOpenPost,
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    item(key = "sort", contentType = "sort") { SortRow(post.comments, controller.sort, controller::changeSort) }
+                    // Nothing to count or order where there are none.
+                    if (post.comments != 0 || rows.isNotEmpty()) {
+                        item(key = "sort", contentType = "sort") {
+                            SortRow(post.comments, controller.sort, controller::changeSort)
+                        }
+                    }
                     items(rows, key = { it.comment.id }, contentType = { "comment" }) { row ->
                         CommentItem(row, { held = row.comment }, onOpenSource, onOpenLink, onOpenMedia)
                         if (row.hiddenReplies in 1..AUTO_REPLIES) {
@@ -175,7 +176,7 @@ fun PostScreen(
 }
 
 @Composable
-private fun SortRow(count: Int?, sort: CommentSort, onChange: (CommentSort) -> Unit) {
+internal fun SortRow(count: Int?, sort: CommentSort, onChange: (CommentSort) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp),
@@ -218,7 +219,7 @@ private fun SortRow(count: Int?, sort: CommentSort, onChange: (CommentSort) -> U
 }
 
 @Composable
-private fun CommentItem(
+internal fun CommentItem(
     row: CommentRow,
     onHold: () -> Unit,
     onOpenSource: (PostSource) -> Unit,
@@ -292,6 +293,33 @@ private fun CommentItem(
     }
 }
 
+/** Looks like the place to write in; writing still happens on Facebook's page. */
+@Composable
+internal fun ReplyBar(onClick: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp) {
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "Σχόλιο στο Facebook…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+            IconButton(onClick = onClick) {
+                Icon(Icons.Outlined.ThumbUp, contentDescription = "Αντίδραση στο Facebook")
+            }
+        }
+    }
+}
+
 @Composable
 private fun RepliesButton(count: Int, loading: Boolean, failed: Boolean, onClick: () -> Unit) {
     TextButton(onClick = onClick, enabled = !loading, modifier = Modifier.padding(start = 50.dp)) {
@@ -318,7 +346,12 @@ private fun CommentsFooter(controller: CommentsController, onLogin: () -> Unit) 
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         when (controller.status) {
-            FeedStatus.Loading, FeedStatus.LoadingMore -> CircularProgressIndicator()
+            FeedStatus.Loading, FeedStatus.LoadingMore ->
+                if (controller.post.comments == 0 && rows.isEmpty()) {
+                    Text("Κανένα σχόλιο ακόμα", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    CircularProgressIndicator()
+                }
             FeedStatus.NeedsLogin -> {
                 Text("Το Facebook ζητάει σύνδεση ή επιβεβαίωση.", textAlign = TextAlign.Center)
                 OutlinedButton(onClick = onLogin) { Text("Σύνδεση") }

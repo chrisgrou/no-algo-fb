@@ -140,6 +140,7 @@ fun SourceScreen(
                             onLongPress = { preview = post },
                             // In a group the interesting name is who wrote, not the group again.
                             byAuthor = true,
+                            onOpenShared = onOpenPost,
                             onOpen = { onOpenPost(post) },
                             onOpenSource = { if (it.url != source.url) onOpenSource(it) },
                             onOpenLink = onOpenLink,
@@ -173,6 +174,7 @@ fun SourceScreen(
             isListed = null,
             onDismiss = { preview = null },
             onOpen = { onOpenPost(post) },
+            onOpenShared = onOpenPost,
             onOpenSource = { if (it.url != source.url) onOpenSource(it) },
             onOpenLink = onOpenLink,
             onOpenMedia = { media, tapped -> onOpenMedia(post, media, tapped) },

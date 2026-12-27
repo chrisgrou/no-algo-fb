@@ -28,8 +28,8 @@ object UpdateChecker {
             if (!response.isSuccessful) return@withContext null
             val json = JSONObject(response.body?.string().orEmpty())
             val assets = json.optJSONArray("assets") ?: return@withContext null
-            if (assets.length() == 0) return@withContext null
-            val asset = assets.getJSONObject(0)
+            val asset = (0 until assets.length()).map { assets.getJSONObject(it) }
+                .firstOrNull { it.optString("name").endsWith(".apk") } ?: return@withContext null
             val remoteVersionCode = Regex("(\\d+)").find(asset.optString("name")).let { it?.value?.toIntOrNull() }
                 ?: return@withContext null
             if (remoteVersionCode <= currentVersionCode) return@withContext null

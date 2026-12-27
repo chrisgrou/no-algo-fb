@@ -62,6 +62,41 @@
     return root === undefined ? null : root;
   }
 
+  // What a comment or a post's feedback id says it belongs to: "feedback:<post>" for a post,
+  // "comment:<post>_<number>" for a comment on it. Null when the id doesn't say.
+  function targetOf(ref, kind) {
+    if (!ref) return null;
+    ref = String(ref);
+    try { ref = atob(ref); } catch (e) { /* not encoded */ }
+    var match = (kind === 'comment' ? /^comment:(.+)_\d+$/ : /^feedback:([^_]+)$/).exec(ref);
+    return match ? match[1] : null;
+  }
+
+  function feedbackTarget(story) {
+    var own = targetOf(at(story, 'feedback', 'id'), 'feedback');
+    return own || find(story.comet_sections && story.comet_sections.feedback, function (key, value) {
+      return key === 'id' ? targetOf(value, 'feedback') : null;
+    });
+  }
+
+  // Which post's comments are wanted, as PageReader.kt put it in front of this file. A post's
+  // page carries other posts too, and their comments must not be taken for this one's.
+  var WANTED = window.__ffwPost || {};
+  var targets = {};
+  var knowsTarget = false;
+
+  function addTarget(target) {
+    if (!target) return;
+    targets[target] = true;
+    knowsTarget = true;
+  }
+  addTarget(WANTED.target);
+
+  function isForeign(comment) {
+    var target = targetOf(comment.id, 'comment');
+    return knowsTarget && !!target && !targets[target] && target !== String(WANTED.id);
+  }
+
   // Facebook scrambles the letters of the names that would give an ad away
   // ("SposnoredDaat"), so compare them as a bag of letters.
   function letters(s) { return s.toLowerCase().split('').sort().join(''); }
@@ -183,7 +218,23 @@
     var url = actor.profile_url || actor.url;
     if (typeof url === 'string' && /^https:\/\/[^/]*facebook\.com\/./.test(url) && !/\/groups\//.test(url)) return url;
     var id = /^\d+$/.test(actor.id || '') ? actor.id : (/\/user\/(\d+)/.exec(url || '') || [])[1];
-    return id ? 'https://www.facebook.com/' + id : null;
+    if (id) return 'https://www.facebook.com/' + id;
+    // A group nickname has no profile outside the group.
+    return /^https:\/\/[^/]*facebook\.com\/groups\/[^/]+\/user\/[^/]+/.test(url || '') ? url : null;
+  }
+
+  // The group a story was posted in. Listed more than once, and only some of the copies
+  // carry the picture.
+  function groupOf(where) {
+    var group = { name: null, picture: null, id: null };
+    each(where, function (key, value) {
+      if (!isObject(value) || value.__typename !== 'Group' || !value.name) return false;
+      group.name = group.name || value.name;
+      group.id = group.id || value.id;
+      group.picture = group.picture || at(value, 'profile_picture', 'uri');
+      return !!group.picture;
+    });
+    return group;
   }
 
   function bodyOf(content) {
@@ -245,21 +296,12 @@
     var sections = story.comet_sections || {};
     var content = at(sections, 'content', 'story') || story;
     var post = bodyOf(content);
-    // Listed more than once, and only some of the copies carry the picture.
-    var groupName = null;
-    var groupPicture = null;
-    var groupId = null;
-    each({ a: story.to, b: sections.context_layout }, function (key, value) {
-      if (!isObject(value) || value.__typename !== 'Group' || !value.name) return false;
-      groupName = groupName || value.name;
-      groupId = groupId || value.id;
-      groupPicture = groupPicture || at(value, 'profile_picture', 'uri');
-      return !!groupPicture;
-    });
+    var group = groupOf({ a: story.to, b: sections.context_layout });
     post.id = String(story.post_id);
-    post.group = groupName;
-    post.groupPicture = groupPicture;
-    post.groupUrl = groupId ? 'https://www.facebook.com/groups/' + groupId : null;
+    post.group = group.name;
+    post.groupPicture = group.picture;
+    post.groupUrl = group.id ? 'https://www.facebook.com/groups/' + group.id : null;
+    post.target = feedbackTarget(story);
     post.time = at(sections, 'timestamp', 'story', 'creation_time') || story.creation_time ||
       find(sections.context_layout, function (key, value) {
         return key === 'creation_time' && typeof value === 'number' ? value : null;
@@ -273,6 +315,16 @@
     var shared = content.attached_story || story.attached_story;
     if (shared) {
       post.shared = bodyOf(shared);
+      // Enough to open it as a post of its own.
+      post.shared.id = shared.post_id ? String(shared.post_id) : null;
+      post.shared.url = shared.wwwURL || shared.permalink_url ||
+        (shared.post_id ? 'https://www.facebook.com/' + shared.post_id : null);
+      post.shared.target = feedbackTarget(shared);
+      post.shared.time = shared.creation_time || null;
+      var sharedGroup = groupOf({ to: shared.to });
+      post.shared.group = sharedGroup.name;
+      post.shared.groupPicture = sharedGroup.picture;
+      post.shared.groupUrl = sharedGroup.id ? 'https://www.facebook.com/groups/' + sharedGroup.id : null;
       if (!post.shared.author && !post.shared.text && !post.shared.media.length) post.shared = null;
     }
     return post;
@@ -372,6 +424,10 @@
   function acceptComment(node, parent) {
     var key = keyOf(node);
     if (!key) return;
+    if (isForeign(node)) {
+      stats.foreign = (stats.foreign || 0) + 1;
+      return;
+    }
     if (!sentComments[key]) {
       stats.comments++;
       samples.unshift(node);
@@ -441,8 +497,23 @@
     }
   }
 
+  // The wanted post's own story, where the page has it, says which comments are its own.
+  function learnTarget(root) {
+    each(root, function (key, value) {
+      if (isObject(value) && value.__typename === 'Story' && String(value.post_id) === String(WANTED.id)) {
+        safely(function () { addTarget(feedbackTarget(value)); });
+      }
+      return false;
+    });
+  }
+
   function read(root) {
-    if (READS_POSTS) collect(root); else collectComments(root);
+    if (READS_POSTS) {
+      collect(root);
+      return;
+    }
+    learnTarget(root);
+    collectComments(root);
   }
 
   // A streamed response is several JSON documents, one per line.
@@ -627,6 +698,7 @@
     diagnose: function () {
       return 'location: ' + location.origin + location.pathname + '\ntitle: ' + document.title +
         '\nstats: ' + JSON.stringify(stats) +
+        (READS_POSTS ? '' : '\nwanted: ' + JSON.stringify(WANTED) + ' targets: ' + Object.keys(targets).join(',')) +
         (READS_POSTS ? '' : '\nbuttons: ' + JSON.stringify(buttonsIn(document, function (text) {
           return text.length > 0 && text.length < 60;
         }).slice(0, 60).map(buttonText))) + '\n\n' + samples.map(skeleton).join('\n\n=====\n\n');

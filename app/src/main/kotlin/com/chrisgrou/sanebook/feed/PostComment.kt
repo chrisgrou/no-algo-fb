@@ -29,6 +29,8 @@ enum class CommentSort(val label: String, val readerName: String) {
     /** Facebook's ranking. "All" because its default, "Most relevant", leaves some out. */
     Top("Κορυφαία", "all"),
     Recent("Πρόσφατα", "newest"),
+    /** Of the comments loaded so far: Facebook has no such order to ask for. */
+    Oldest("Παλαιότερα", "all"),
 }
 
 fun parseComments(json: String): List<PostComment> {
@@ -70,7 +72,11 @@ fun arrange(comments: Collection<PostComment>, sort: CommentSort): List<CommentR
         return maxOf(hiddenBelow, (parent.replies ?: 0) - (rows.size - start))
     }
 
-    (if (sort == CommentSort.Recent) top.sortedByDescending { it.timeSeconds } else top).forEach { comment ->
+    when (sort) {
+        CommentSort.Top -> top
+        CommentSort.Recent -> top.sortedByDescending { it.timeSeconds }
+        CommentSort.Oldest -> top.sortedBy { it.timeSeconds }
+    }.forEach { comment ->
         if (!placed.add(comment.id)) return@forEach
         val index = rows.size
         rows += CommentRow(comment, 0, 0)

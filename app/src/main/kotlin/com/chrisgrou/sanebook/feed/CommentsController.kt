@@ -30,13 +30,13 @@ private const val ORDER_ATTEMPTS = 6
  * Loads one post's own page out of sight and holds the comments read from it. Exists from
  * the moment the post is opened until the user goes back to the feed. Main thread only.
  */
-class CommentsController(context: Context, val post: FeedPost) {
+class CommentsController(context: Context, val post: FeedPost, initialSort: CommentSort = CommentSort.Top) {
 
     var rows by mutableStateOf<List<CommentRow>>(emptyList())
         private set
     var status by mutableStateOf(FeedStatus.Loading)
         private set
-    var sort by mutableStateOf(CommentSort.Top)
+    var sort by mutableStateOf(initialSort)
         private set
 
     /** Top-level comments whose replies are on their way, and those where none came. */
@@ -46,7 +46,7 @@ class CommentsController(context: Context, val post: FeedPost) {
         private set
 
     val listState = LazyListState()
-    val webView = createPageReader(context, handleComments = ::receive, handleLogin = ::loginNeeded)
+    val webView = createPageReader(context, handleComments = ::receive, post = post, handleLogin = ::loginNeeded)
 
     private val comments = LinkedHashMap<String, PostComment>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
