@@ -20,7 +20,9 @@ import com.chrisgrou.sanebook.feed.PostItem
 import com.chrisgrou.sanebook.feed.PostActions
 import com.chrisgrou.sanebook.feed.ReplyBar
 import com.chrisgrou.sanebook.feed.SortRow
+import com.chrisgrou.sanebook.settings.SettingsContent
 import com.chrisgrou.sanebook.sources.FeedLayout
+import com.chrisgrou.sanebook.sources.ThemeChoice
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Rule
@@ -117,6 +119,14 @@ class ScreenshotTest {
                 PostActions(posts[0], {}, {}, {}, {}, {})
             }
         }
+    }
+
+    @Test
+    fun settings() = shoot("settings") {
+        SettingsContent(
+            42, ThemeChoice.System, FeedLayout.Large, CommentSort.Top, false, false, "Έκδοση 130",
+            {}, {}, {}, {}, {}, {}, {}, {}, {},
+        )
     }
 
     @Test

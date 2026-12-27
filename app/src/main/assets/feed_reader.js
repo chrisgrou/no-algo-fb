@@ -82,20 +82,9 @@
   // Which post's comments are wanted, as PageReader.kt put it in front of this file. A post's
   // page carries other posts too, and their comments must not be taken for this one's.
   var WANTED = window.__ffwPost || {};
-  var targets = {};
-  var knowsTarget = false;
-
-  function addTarget(target) {
-    if (!target) return;
-    targets[target] = true;
-    knowsTarget = true;
-  }
-  addTarget(WANTED.target);
-
-  function isForeign(comment) {
-    var target = targetOf(comment.id, 'comment');
-    return knowsTarget && !!target && !targets[target] && target !== String(WANTED.id);
-  }
+  // For the diagnostics only: which post each story and comment of this page says it is.
+  var seenStories = {};
+  var seenComments = {};
 
   // Facebook scrambles the letters of the names that would give an ad away
   // ("SposnoredDaat"), so compare them as a bag of letters.
@@ -424,10 +413,9 @@
   function acceptComment(node, parent) {
     var key = keyOf(node);
     if (!key) return;
-    if (isForeign(node)) {
-      stats.foreign = (stats.foreign || 0) + 1;
-      return;
-    }
+    var target = targetOf(node.id, 'comment') || 'unreadable';
+    seenComments[target] = seenComments[target] || {};
+    seenComments[target][key] = true;
     if (!sentComments[key]) {
       stats.comments++;
       samples.unshift(node);
@@ -497,11 +485,12 @@
     }
   }
 
-  // The wanted post's own story, where the page has it, says which comments are its own.
-  function learnTarget(root) {
+  function noteStories(root) {
     each(root, function (key, value) {
-      if (isObject(value) && value.__typename === 'Story' && String(value.post_id) === String(WANTED.id)) {
-        safely(function () { addTarget(feedbackTarget(value)); });
+      if (isObject(value) && value.__typename === 'Story' && value.post_id) {
+        safely(function () {
+          seenStories[value.post_id] = feedbackTarget(value) || seenStories[value.post_id] || null;
+        });
       }
       return false;
     });
@@ -512,7 +501,7 @@
       collect(root);
       return;
     }
-    learnTarget(root);
+    noteStories(root);
     collectComments(root);
   }
 
@@ -976,7 +965,39 @@
     }, function () { action = 'failed:button'; }, lookFurther);
   }
 
+  var probed = [];
+
+  // What the buttons of the post's page are called, where they sit and what they are near.
+  function pageShape() {
+    var interesting = all(document, '[role="button"], [role="textbox"], [role="dialog"], [role="article"]');
+    var lines = interesting.filter(function (e) {
+      return e.getAttribute('aria-label') || reactionOf(buttonText(e)) === 0 || e.getAttribute('role') !== 'button';
+    }).slice(0, 120).map(function (e) {
+      var within = e.parentElement && e.parentElement.closest('[role="article"], [role="dialog"], form');
+      var box = e.getBoundingClientRect();
+      return e.getAttribute('role') + ' "' + String(e.getAttribute('aria-label') || buttonText(e)).slice(0, 50) + '"' +
+        ' in ' + (within ? (within.getAttribute('role') || 'form') + ' "' +
+          String(within.getAttribute('aria-label') || '').slice(0, 30) + '"' : 'page') +
+        (box.width ? ' at ' + Math.round(box.left) + ',' + Math.round(box.top) : ' hidden');
+    });
+    var links = all(document, 'a[href]').map(function (a) { return a.pathname + (a.search.match(/[?&](story_fbid|fbid|v|comment_id)=[^&]+/) || [''])[0]; })
+      .filter(function (p) { return /(posts|permalink|videos|reel|photo|comment_id|story_fbid)/.test(p); });
+    return '\n' + lines.join('\n') + '\nlinks: ' + links.slice(0, 40).join(' ') +
+      '\nafter hovering like: ' + JSON.stringify(probed);
+  }
+
   window.__ffwFeed = {
+    // Rests the pointer on the first "Like" to see what appears. Presses nothing.
+    probe: function () {
+      var like = all(document, '[role="button"]').filter(function (e) { return shown(e) && reactionOf(labelOf(e)) === 0; })[0];
+      if (!like) return 'no like';
+      var before = new Set(all(document, '[role="button"]'));
+      hover(like);
+      setTimeout(function () {
+        probed = all(document, '[role="button"]').filter(function (e) { return !before.has(e); }).map(labelOf).slice(0, 20);
+      }, 1500);
+      return 'probing';
+    },
     // Starts an action; state() says how it went: working, done, unconfirmed or failed:why.
     react: function (key, wanted) {
       if (action === 'working') return 'busy';
@@ -1035,7 +1056,10 @@
     diagnose: function () {
       return 'location: ' + location.origin + location.pathname + '\ntitle: ' + document.title +
         '\nstats: ' + JSON.stringify(stats) +
-        (READS_POSTS ? '' : '\nwanted: ' + JSON.stringify(WANTED) + ' targets: ' + Object.keys(targets).join(',')) +
+        (READS_POSTS ? '' : '\nwanted: ' + JSON.stringify(WANTED) + '\nstories: ' + JSON.stringify(seenStories) +
+          '\ncomments by post: ' + Object.keys(seenComments).map(function (target) {
+            return target + ' x' + Object.keys(seenComments[target]).length;
+          }).join(', ') + '\npage: ' + pageShape()) +
         (READS_POSTS ? '' : '\nbuttons: ' + JSON.stringify(buttonsIn(document, function (text) {
           return text.length > 0 && text.length < 60;
         }).slice(0, 60).map(buttonText)) +

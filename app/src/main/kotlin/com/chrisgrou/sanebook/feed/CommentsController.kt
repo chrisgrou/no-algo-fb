@@ -27,6 +27,7 @@ private const val NUDGE_EVERY_MS = 3_000L
 private const val POLL_MS = 200L
 private const val SETTLE_MS = 1_000L
 private const val ORDER_ATTEMPTS = 6
+private const val PROBE_MS = 2_500L
 private const val ACTION_PAGE_TIMEOUT_MS = 25_000L
 private const val ACTION_TIMEOUT_MS = 60_000L
 
@@ -176,8 +177,15 @@ class CommentsController(context: Context, val post: FeedPost, initialSort: Comm
         state
     }
 
-    fun diagnose(onResult: (String) -> Unit) = webView.callReader("diagnose()") {
-        onResult("post: ${post.url}\nstatus: $status, sort: $sort, comments: ${comments.size} of ${post.comments}\n$it")
+    fun diagnose(onResult: (String) -> Unit) {
+        scope.launch {
+            // Gives the page's reaction row a chance to show itself, to be written down.
+            ask("probe()")
+            delay(PROBE_MS)
+            webView.callReader("diagnose()") {
+                onResult("post: ${post.url}\nstatus: $status, sort: $sort, comments: ${comments.size} of ${post.comments}\n$it")
+            }
+        }
     }
 
     fun destroy() {
