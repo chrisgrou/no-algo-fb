@@ -413,6 +413,16 @@
     } catch (e) { return null; }
   }
 
+  // The top-level comment a loaded one is under, or itself.
+  function threadOf(key) {
+    for (var i = 0; i < 10; i++) {
+      var parent = sentComments[key] && sentComments[key].parent;
+      if (!parent) break;
+      key = parent;
+    }
+    return key;
+  }
+
   function countOf(value) {
     if (!isObject(value)) return null;
     var count = [value.count, value.total_count, value.count_reduced].filter(function (c) {
@@ -1001,8 +1011,9 @@
   function choose(option, holds) {
     safely(function () { note('option: ' + anatomy(option)); });
     var ways = [
+      // The one seen to work; a press alone was seen to do nothing.
+      ['hover, then press', function () { hover(option); setTimeout(function () { if (!sentSince()) press(option); }, 300); }],
       ['plain press', function () { press(option); }],
-      ['hover, then press', function () { hover(option); setTimeout(function () { if (!sentSince()) press(option); }, 500); }],
       ['press inside', function () {
         var box = option.getBoundingClientRect();
         var hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
@@ -1029,14 +1040,20 @@
     function sentSince() { return sent > before; }
     confirm('react', function () {
       var next = 0;
-      // The row needs a moment to finish appearing.
+      var waited = 0;
       setTimeout(function attempt() {
+        // While it appears the row takes no pointer at all (from a capture).
+        if (!next && waited < 2000 && getComputedStyle(option).pointerEvents === 'none') {
+          waited += 100;
+          setTimeout(attempt, 100);
+          return;
+        }
         if (action !== 'working' || sentSince() || !shown(option) || next >= ways.length) return;
         var way = ways[next++];
         note('trying: ' + way[0]);
         safely(way[1]);
         setTimeout(attempt, 1800);
-      }, 400);
+      }, 200);
     }, 22000, holds);
   }
 
@@ -1293,7 +1310,7 @@
         for (var node = links[i].parentElement; node && node !== document.body; node = node.parentElement) {
           var foreign = Array.prototype.some.call(node.querySelectorAll('a[href*="comment_id="]'), function (other) {
             var target = commentLink(other.href);
-            return target && target.comment !== id;
+            return target && threadOf(target.reply || target.comment) !== id && target.comment !== id;
           });
           if (foreign) break;
           var buttons = buttonsIn(node, asksForReplies);
