@@ -208,6 +208,7 @@ internal fun ReplyBar(
                             hint = if (replyingTo == null) "Γράψε σχόλιο…" else "Γράψε απάντηση…",
                             enabled = !sending,
                             focusRequest = focusRequest,
+                            keyboard = keyboard,
                             // All of a field pulled larger can be touched to write.
                             modifier = if (pulled != null && writing) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
                             caret = extras.caret,

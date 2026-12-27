@@ -51,6 +51,8 @@ fun WritingField(
     hint: String,
     enabled: Boolean,
     focusRequest: Int,
+    /** Whether the keyboard is up. */
+    keyboard: Boolean,
     modifier: Modifier = Modifier,
     /** For a [text] set from outside: where the cursor goes, the end if null. */
     caret: Int? = null,
@@ -105,6 +107,12 @@ fun WritingField(
         },
         modifier = modifier,
     )
+    // Going back only puts the keyboard away; the cursor would go on blinking.
+    var wasUp by remember { mutableStateOf(false) }
+    LaunchedEffect(keyboard) {
+        if (wasUp && !keyboard) field?.clearFocus()
+        wasUp = keyboard
+    }
     LaunchedEffect(focusRequest, field) {
         val view = field ?: return@LaunchedEffect
         if (focusRequest == 0) return@LaunchedEffect
