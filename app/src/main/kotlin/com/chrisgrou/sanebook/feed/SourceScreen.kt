@@ -183,6 +183,7 @@ fun SourceScreen(
                     }
                 }
             }
+            BackToTop(listState, bar, Modifier.align(Alignment.TopCenter))
         }
     }
 }

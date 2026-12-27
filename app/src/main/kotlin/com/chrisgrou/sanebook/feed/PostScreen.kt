@@ -186,6 +186,7 @@ fun PostScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = plainBar(),
                 title = {},
                 navigationIcon = {
                     IconButton(onClick = onBack) {

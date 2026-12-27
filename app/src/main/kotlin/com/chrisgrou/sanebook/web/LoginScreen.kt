@@ -1,5 +1,6 @@
 package com.chrisgrou.sanebook.web
 
+import com.chrisgrou.sanebook.feed.plainBar
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -76,6 +77,7 @@ fun LoginScreen(onDone: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = plainBar(),
                 title = { Text(if (alreadyLoggedIn) "Επιβεβαίωση" else "Σύνδεση στο Facebook") },
                 actions = {
                     if (alreadyLoggedIn) TextButton(onClick = onDone) { Text("Συνέχεια") }

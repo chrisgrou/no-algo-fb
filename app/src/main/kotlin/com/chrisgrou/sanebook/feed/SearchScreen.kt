@@ -119,6 +119,7 @@ fun SearchScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = plainBar(),
                 title = {
                     TextField(
                         value = query,

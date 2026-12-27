@@ -9,14 +9,11 @@ enum class FeedView(val label: String, val page: FeedPage) {
     /** Only the allow-list. Always the one the app opens on. */
     Mine("Οι πηγές μου", FeedPage.Following),
 
-    /** Everything the account follows, listed or not. */
-    Following("Ακολουθώ", FeedPage.Following),
-
     /** Facebook's own choice, suggestions included. */
     Facebook("Facebook", FeedPage.Home),
 }
 
-/** The feeds behind the three views. A page is only loaded once a view needs it. */
+/** The feeds behind the two views. A page is only loaded once a view needs it. */
 class Feeds(private val context: Context) {
 
     var view by mutableStateOf(FeedView.Mine)

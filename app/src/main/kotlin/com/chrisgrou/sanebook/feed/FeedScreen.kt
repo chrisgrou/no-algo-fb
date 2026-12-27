@@ -1,13 +1,24 @@
 package com.chrisgrou.sanebook.feed
 
+import com.chrisgrou.sanebook.bar
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Facebook
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.mutableStateOf
@@ -57,7 +68,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.chrisgrou.sanebook.sources.FeedLayout
@@ -70,10 +80,13 @@ private const val LOAD_AHEAD = 6
 // Batches fetched in a row without a single post passing the filter before stopping to
 // ask: otherwise a short source list would page through the whole feed on its own.
 private const val MAX_FRUITLESS_LOADS = 5
+// Posts from the top: when there is a way back to offer, and how much of it is shown.
+private const val FAR_FROM_TOP = 3
+private const val GLIDE_FROM = 5
 
 /**
- * The feed. Opens on the user's own list; the other two views show what the list leaves
- * out, with a button on every post to let its source in.
+ * The feed. Opens on the user's own list; the other view is all of Facebook's,
+ * with a button on every post to let its source in.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -182,9 +195,7 @@ fun FeedScreen(
         topBar = {
             FeedTopBar(
                 view = view,
-                layout = layout,
                 onView = { feeds.view = it },
-                onLayout = sourcesViewModel::setLayout,
                 onSearch = onSearch,
                 onNotifications = {
                     // Facebook takes them for seen from here on, and so does the bell.
@@ -213,7 +224,7 @@ fun FeedScreen(
                     )
                     noSources -> NoSources(
                         onImport = onOpenSources,
-                        onBrowse = { feeds.view = FeedView.Following },
+                        onBrowse = { feeds.view = FeedView.Facebook },
                     )
                     visible.isEmpty() -> EmptyFeed(
                         status = status,
@@ -262,6 +273,7 @@ fun FeedScreen(
                     }
                 }
             }
+            BackToTop(listState, bar, Modifier.align(Alignment.TopCenter))
             if (status == FeedStatus.Loading && visible.isNotEmpty() && !pull.isRefreshing) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
@@ -277,9 +289,7 @@ fun FeedScreen(
 @Composable
 internal fun FeedTopBar(
     view: FeedView,
-    layout: FeedLayout,
     onView: (FeedView) -> Unit,
-    onLayout: (FeedLayout) -> Unit,
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
     onSettings: () -> Unit,
@@ -289,7 +299,7 @@ internal fun FeedTopBar(
     TopAppBar(
         scrollBehavior = scrollBehavior,
         colors = plainBar(),
-        title = { ViewTitle(view, layout, onView, onLayout) },
+        title = { ViewSwitch(view, onView) },
         actions = {
             IconButton(onClick = onSearch) {
                 Icon(Icons.Outlined.Search, contentDescription = "Αναζήτηση")
@@ -314,59 +324,78 @@ internal fun FeedTopBar(
     )
 }
 
-/** The same colour whether something is scrolled under it or not. */
+/** Apart from what is below it, and the same whether something is scrolled under it or not. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun plainBar() = TopAppBarDefaults.topAppBarColors(
-    scrolledContainerColor = MaterialTheme.colorScheme.surface,
+    containerColor = MaterialTheme.colorScheme.bar,
+    scrolledContainerColor = MaterialTheme.colorScheme.bar,
 )
 
-/** Which view this is, as the title; the other views and the two layouts drop down from it. */
+/** Which of the two views this is. */
 @Composable
-private fun ViewTitle(
-    view: FeedView,
-    layout: FeedLayout,
-    onView: (FeedView) -> Unit,
-    onLayout: (FeedLayout) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Row(
-            Modifier.clickable { open = true }.padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(view.label, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Άλλη προβολή")
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            FeedView.entries.forEach { option ->
-                Choice(option.label, option == view) {
-                    open = false
-                    onView(option)
-                }
+private fun ViewSwitch(view: FeedView, onView: (FeedView) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.clip(CircleShape).background(colors.background).padding(3.dp).selectableGroup()) {
+        FeedView.entries.forEach { option ->
+            val chosen = option == view
+            Box(
+                Modifier
+                    .size(width = 52.dp, height = 36.dp)
+                    .clip(CircleShape)
+                    .background(if (chosen) colors.secondaryContainer else Color.Transparent)
+                    .selectable(chosen, role = Role.Tab) { onView(option) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (option == FeedView.Mine) Icons.Filled.Star else Icons.Filled.Facebook,
+                    contentDescription = option.label,
+                    tint = if (chosen) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
             }
-            HorizontalDivider()
-            FeedLayout.entries.forEach { option ->
-                Choice(option.label, option == layout) {
-                    open = false
-                    onLayout(option)
-                }
+        }
+    }
+}
+
+/** Shows along with the bar, when that comes back far from the top. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BackToTop(listState: LazyListState, bar: TopAppBarScrollBehavior, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    val shown by remember(listState, bar) {
+        derivedStateOf { listState.firstVisibleItemIndex >= FAR_FROM_TOP && bar.state.collapsedFraction < 0.5f }
+    }
+    AnimatedVisibility(shown, modifier, enter = fadeIn(), exit = fadeOut()) {
+        TopPill {
+            scope.launch {
+                // Only the end of a long way back is worth seeing.
+                if (listState.firstVisibleItemIndex > GLIDE_FROM) listState.scrollToItem(GLIDE_FROM)
+                listState.animateScrollToItem(0)
             }
         }
     }
 }
 
 @Composable
-private fun Choice(label: String, chosen: Boolean, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(label, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal) },
-        trailingIcon = if (chosen) {
-            { Icon(Icons.Filled.Check, contentDescription = "Επιλεγμένο") }
-        } else {
-            null
-        },
+internal fun TopPill(onClick: () -> Unit) {
+    Surface(
         onClick = onClick,
-    )
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        shadowElevation = 6.dp,
+        modifier = Modifier.padding(top = 10.dp),
+    ) {
+        Row(
+            Modifier.padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(Icons.Filled.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("Κορυφή", style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }
 
 /** A thick band between large posts, a hairline between compact ones. */
@@ -437,8 +466,8 @@ private fun EmptyFeed(status: FeedStatus, hasHidden: Boolean, onRetry: () -> Uni
 @Composable
 private fun NoSources(onImport: () -> Unit, onBrowse: () -> Unit) {
     Message(
-        "Η λίστα σου είναι άδεια. Διάλεξε πηγές από τα ποστ όσων ακολουθείς, ή φέρε τη λίστα από το παλιό SaneBook.",
-        "Διάλεξε από όσα ακολουθώ",
+        "Η λίστα σου είναι άδεια. Διάλεξε πηγές από τα ποστ που δείχνει το Facebook, ή φέρε τη λίστα από το παλιό SaneBook.",
+        "Διάλεξε από το Facebook",
         onBrowse,
     ) {
         OutlinedButton(onClick = onImport) { Text("Εισαγωγή ή προσθήκη με όνομα") }

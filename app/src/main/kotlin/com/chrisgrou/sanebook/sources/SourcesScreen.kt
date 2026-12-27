@@ -1,5 +1,6 @@
 package com.chrisgrou.sanebook.sources
 
+import com.chrisgrou.sanebook.feed.plainBar
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -123,6 +124,7 @@ fun SourcesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = plainBar(),
                 title = { Text("Οι πηγές μου") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

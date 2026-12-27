@@ -30,7 +30,7 @@ class FacebookWebClient : WebViewClient() {
 
 fun isFacebook(uri: Uri): Boolean {
     val host = uri.host?.lowercase() ?: return false
-    return host == "facebook.com" || host.endsWith(".facebook.com") || host == "fb.watch" || host == "fb.me"
+    return host == "facebook.com" || host.endsWith(".facebook.com") || host == "fb.watch" || host == "fb.com" || host == "www.fb.com" || host == "fb.me"
 }
 
 fun openExternally(context: Context, uri: Uri) {

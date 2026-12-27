@@ -1,5 +1,6 @@
 package com.chrisgrou.sanebook.sources
 
+import com.chrisgrou.sanebook.Accent
 import android.app.Application
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
@@ -37,6 +38,7 @@ private const val PART = '\u0001'
 // Posts long gone from the feed needn't be remembered as hidden.
 private const val MOST_HIDDEN = 500
 private val THEME_KEY = stringPreferencesKey("theme")
+private val ACCENT_KEY = stringPreferencesKey("accent")
 
 enum class ThemeChoice(val label: String) { System("Όπως το κινητό"), Light("Φωτεινό"), Dark("Σκούρο") }
 
@@ -151,6 +153,15 @@ class SourcesViewModel(application: Application) : AndroidViewModel(application)
     val theme: StateFlow<ThemeChoice> = store.data
         .map { saved -> ThemeChoice.entries.find { it.name == saved[THEME_KEY] } ?: ThemeChoice.System }
         .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeChoice.System)
+
+    /** Null until read. */
+    val accent: StateFlow<Accent?> = store.data
+        .map { saved -> Accent.entries.find { it.name == saved[ACCENT_KEY] } ?: Accent.Green }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun setAccent(accent: Accent) {
+        viewModelScope.launch { store.edit { it[ACCENT_KEY] = accent.name } }
+    }
 
     fun setTheme(theme: ThemeChoice) {
         viewModelScope.launch { store.edit { it[THEME_KEY] = theme.name } }

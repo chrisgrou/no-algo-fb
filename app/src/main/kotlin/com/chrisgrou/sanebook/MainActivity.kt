@@ -1,5 +1,9 @@
 package com.chrisgrou.sanebook
 
+import com.chrisgrou.sanebook.web.whereTo
+import android.content.Intent
+import com.chrisgrou.sanebook.feed.FeedStatus
+import com.chrisgrou.sanebook.feed.PostAddress
 import android.graphics.Color
 import android.os.Bundle
 import android.widget.Toast
@@ -87,14 +91,30 @@ import com.chrisgrou.sanebook.web.isLoggedIn
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    /** A link of Facebook's that some other app wants opened. */
+    private var link by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeLink(intent)
+    }
+
+    private fun takeLink(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) link = intent.dataString
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) takeLink(intent)
         enableEdgeToEdge()
         // Without this a GIF shows its first picture only.
         Coil.setImageLoader(ImageLoader.Builder(this).components { add(ImageDecoderDecoder.Factory()) }.build())
         setContent {
             val sourcesViewModel: SourcesViewModel = viewModel()
             val theme by sourcesViewModel.theme.collectAsState()
+            val accent by sourcesViewModel.accent.collectAsState()
+            // On the way out, see there.
+            LifecycleEventEffect(Lifecycle.Event.ON_STOP) { accent?.let { showIcon(this, it) } }
             val dark = when (theme) {
                 ThemeChoice.System -> isSystemInDarkTheme()
                 ThemeChoice.Light -> false
@@ -105,7 +125,7 @@ class MainActivity : ComponentActivity() {
                 val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            SaneBookTheme(dark) { App(sourcesViewModel) }
+            SaneBookTheme(dark, accent ?: Accent.Green) { App(sourcesViewModel, link, onLinkTaken = { link = null }) }
         }
     }
 }
@@ -146,7 +166,7 @@ private sealed interface Viewer {
 }
 
 @Composable
-private fun App(sourcesViewModel: SourcesViewModel) {
+private fun App(sourcesViewModel: SourcesViewModel, link: String?, onLinkTaken: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val updateViewModel: UpdateViewModel = viewModel()
@@ -203,14 +223,21 @@ private fun App(sourcesViewModel: SourcesViewModel) {
     // The post a notification led to, in the middle of the screen.
     var peek by remember { mutableStateOf<Screen.Post?>(null) }
 
+    // The post of the newest unread notification, read while the list is being looked at.
+    var ahead by remember { mutableStateOf<Pair<String, CommentsController>?>(null) }
+
+    fun readerOf(address: PostAddress) =
+        CommentsController(context, address.post, sourcesViewModel.commentSort.value, address.commentId, address.threadId)
+
     fun openNotification(from: Screen, url: String) {
         showNotifications = false
         val address = postAt(url)
         if (address == null) {
             open(from) { Screen.Web(url) }
         } else if (peek == null) {
-            val sort = sourcesViewModel.commentSort.value
-            peek = Screen.Post(CommentsController(context, address.post, sort, address.commentId, address.threadId), interactions, false)
+            val ready = ahead?.takeIf { it.first == url }?.second
+            if (ready != null) ahead = null
+            peek = Screen.Post(ready ?: readerOf(address), interactions, false)
         }
     }
 
@@ -221,6 +248,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
         onDispose {
             stack.forEach { it.close() }
             peek?.close()
+            ahead?.second?.destroy()
             feeds.destroy()
             interactions.destroy()
             notifications?.destroy()
@@ -229,6 +257,14 @@ private fun App(sourcesViewModel: SourcesViewModel) {
     // Facebook's pages keep polling otherwise, for nobody, on the user's battery.
     // Quiet between looks: the page would go on asking for new ones.
     LaunchedEffect(showNotifications) { if (showNotifications) notifications?.wake() else notifications?.rest() }
+    // One only: each is a whole page of Facebook's. Not before the list has come anew.
+    val newest = notifications?.takeIf { showNotifications && it.status == FeedStatus.Idle }
+        ?.items?.firstOrNull { it.unread }?.url
+    LaunchedEffect(showNotifications, newest) {
+        if (showNotifications && (newest == null || newest == ahead?.first)) return@LaunchedEffect
+        ahead?.second?.destroy()
+        ahead = newest?.let { url -> postAt(url)?.let { url to readerOf(it) } }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { interactions.whenIdle { feeds.pauseTimers() } }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         interactions.whenIdle(null)
@@ -246,6 +282,19 @@ private fun App(sourcesViewModel: SourcesViewModel) {
         val post = peek ?: return
         peek = null
         post.close()
+    }
+
+    // Kept until the user is logged in.
+    val loggedIn = stack.last() != Screen.Login
+    LaunchedEffect(link, loggedIn) {
+        if (link == null || !loggedIn) return@LaunchedEffect
+        val url = whereTo(link)
+        showNotifications = false
+        viewer = null
+        settle()
+        val address = postAt(url)
+        stack += if (address != null) Screen.Post(readerOf(address), interactions, false) else Screen.Web(url)
+        onLinkTaken()
     }
 
     @Composable
@@ -298,6 +347,7 @@ private fun App(sourcesViewModel: SourcesViewModel) {
       Box(Modifier.fillMaxSize()) {
         // Behind whatever is on screen: pages busy reacting or commenting.
         interactions.sessions.forEach { HiddenPage(it.webView, loading = true) }
+        ahead?.let { HiddenPage(it.second.webView, loading = true) }
         notifications?.let { HiddenPage(it.webView, loading = showNotifications) }
             when (val current = stack.last()) {
                 Screen.Login -> LoginScreen(onDone = { startAt(Screen.Feed) })

@@ -1,5 +1,10 @@
 package com.chrisgrou.sanebook
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -49,6 +54,12 @@ private val DarkColors = darkColorScheme(
     outlineVariant = Color(0xFF2A302D),
 )
 
+private val LocalAccent = staticCompositionLocalOf { Accent.Green }
+
+/** The bars on top, a step apart from the background. */
+val ColorScheme.bar: Color
+    @Composable get() = if (background.luminance() < 0.5f) surfaceContainerHigh else LocalAccent.current.lightBar
+
 private fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
     TextStyle(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp)
 
@@ -68,6 +79,15 @@ private val Type = Typography().run {
 }
 
 @Composable
-fun SaneBookTheme(dark: Boolean, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, typography = Type, content = content)
+fun SaneBookTheme(dark: Boolean, accent: Accent = Accent.Green, content: @Composable () -> Unit) {
+    val colors = remember(dark, accent) {
+        if (dark) {
+            DarkColors.copy(primary = accent.dark, secondaryContainer = accent.darkContainer, onSecondaryContainer = accent.dark)
+        } else {
+            LightColors.copy(primary = accent.light, secondaryContainer = accent.lightContainer, onSecondaryContainer = accent.light)
+        }
+    }
+    CompositionLocalProvider(LocalAccent provides accent) {
+        MaterialTheme(colorScheme = colors, typography = Type, content = content)
+    }
 }

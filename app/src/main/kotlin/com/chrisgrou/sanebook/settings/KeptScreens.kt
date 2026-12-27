@@ -1,5 +1,6 @@
 package com.chrisgrou.sanebook.settings
 
+import com.chrisgrou.sanebook.feed.plainBar
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -114,6 +115,7 @@ private fun Kept(title: String, empty: Boolean, emptyText: String, onBack: () ->
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = plainBar(),
                 title = { Text(title) },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Πίσω") }

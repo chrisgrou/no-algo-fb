@@ -18,6 +18,7 @@ import com.chrisgrou.sanebook.feed.NotificationsPopup
 import com.chrisgrou.sanebook.feed.FeedPost
 import com.chrisgrou.sanebook.feed.FeedTopBar
 import com.chrisgrou.sanebook.feed.FeedView
+import com.chrisgrou.sanebook.feed.TopPill
 import com.chrisgrou.sanebook.feed.PostBody
 import com.chrisgrou.sanebook.feed.PostComment
 import com.chrisgrou.sanebook.feed.PostDivider
@@ -92,8 +93,8 @@ class ScreenshotTest {
         post("3", "Redopinion", "Πάμε!", minutes = 75, shared = body("Olympiacos B.C.", "Let's do this!")),
     )
 
-    private fun shoot(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
-        compose.setContent { SaneBookTheme(dark) { Surface(Modifier.fillMaxSize()) { content() } } }
+    private fun shoot(name: String, dark: Boolean = false, accent: Accent = Accent.Green, content: @Composable () -> Unit) {
+        compose.setContent { SaneBookTheme(dark, accent) { Surface(Modifier.fillMaxSize()) { content() } } }
         compose.waitForIdle()
         captureScreenRoboImage("build/shots/$name.png")
     }
@@ -101,7 +102,8 @@ class ScreenshotTest {
     @Composable
     private fun Feed(layout: FeedLayout) {
         Column {
-            FeedTopBar(FeedView.Following, layout, {}, {}, {}, {}, {}, unread = 1)
+            FeedTopBar(FeedView.Mine, {}, {}, {}, {}, unread = 1)
+            if (layout == FeedLayout.Compact) TopPill {}
             posts.forEach { post ->
                 PostItem(
                     post = post,
@@ -127,9 +129,12 @@ class ScreenshotTest {
     fun feedDark() = shoot("feed-dark", dark = true) { Feed(FeedLayout.Large) }
 
     @Test
+    fun feedPurple() = shoot("feed-purple", accent = Accent.Purple) { Feed(FeedLayout.Large) }
+
+    @Test
     fun held() = shoot("held") {
         Column {
-            FeedTopBar(FeedView.Following, FeedLayout.Large, {}, {}, {}, {}, {}, unread = 120)
+            FeedTopBar(FeedView.Facebook, {}, {}, {}, {}, unread = 120)
             Box {
                 PostItem(posts[0], onOpen = {}, onOpenLink = {}, onOpenMedia = { _, _ -> }, onOpenSource = {})
                 PostActions(posts[0], {}, {}, {}, {}, {})
@@ -150,7 +155,7 @@ class ScreenshotTest {
     @Test
     fun notifications() = shoot("notifications", dark = true) {
         Column {
-            FeedTopBar(FeedView.Following, FeedLayout.Large, {}, {}, {}, {}, {}, unread = 3)
+            FeedTopBar(FeedView.Mine, {}, {}, {}, {}, unread = 3)
             Box {
                 Feed(FeedLayout.Large)
                 NotificationsPopup(

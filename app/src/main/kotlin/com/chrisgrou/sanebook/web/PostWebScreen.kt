@@ -1,5 +1,6 @@
 package com.chrisgrou.sanebook.web
 
+import com.chrisgrou.sanebook.feed.plainBar
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -60,6 +61,7 @@ fun PostWebScreen(url: String, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = plainBar(),
                 title = { Text("Facebook") },
                 navigationIcon = {
                     // Always straight out, however deep the page was browsed.

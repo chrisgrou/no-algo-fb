@@ -1,5 +1,21 @@
 package com.chrisgrou.sanebook.settings
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import com.chrisgrou.sanebook.web.openLinkSettings
+import com.chrisgrou.sanebook.Accent
+import com.chrisgrou.sanebook.feed.plainBar
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +73,8 @@ fun SettingsScreen(
     val commentSort by sourcesViewModel.commentSort.collectAsState()
     val emojiReactions by sourcesViewModel.emojiReactions.collectAsState()
     val leftHanded by sourcesViewModel.leftHanded.collectAsState()
+    val accent by sourcesViewModel.accent.collectAsState()
+    val context = LocalContext.current
     val updateState by updateViewModel.state.collectAsState()
 
     BackHandler(onBack = onBack)
@@ -80,6 +98,9 @@ fun SettingsScreen(
         onSendDiagnostics = onSendDiagnostics,
         onOpenMuted = onOpenMuted,
         onOpenSaved = onOpenSaved,
+        accent = accent ?: Accent.Green,
+        onAccent = sourcesViewModel::setAccent,
+        onOpenLinkSettings = { openLinkSettings(context) },
     )
 
     UpdateDialogHost(updateViewModel)
@@ -106,10 +127,14 @@ internal fun SettingsContent(
     onSendDiagnostics: () -> Unit,
     onOpenMuted: () -> Unit,
     onOpenSaved: () -> Unit,
+    accent: Accent = Accent.Green,
+    onAccent: (Accent) -> Unit = {},
+    onOpenLinkSettings: () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = plainBar(),
                 title = { Text("Ρυθμίσεις") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -131,6 +156,8 @@ internal fun SettingsContent(
             }
             Section("Εμφάνιση") {
                 Choice("Θέμα", ThemeChoice.entries, theme, { it.shortLabel }, onTheme)
+                Line()
+                Colours(accent, onAccent)
                 Line()
                 Choice("Ποστ", FeedLayout.entries, layout, { it.label }, onLayout)
             }
@@ -154,6 +181,8 @@ internal fun SettingsContent(
                 )
             }
             Section("Εφαρμογή") {
+                Link("Σύνδεσμοι του Facebook", "Διάλεξε στο κινητό να ανοίγουν εδώ", onOpenLinkSettings)
+                Line()
                 Link("Έλεγχος για ενημέρωση", version, onCheckUpdate)
                 Line()
                 Link("Αποστολή διαγνωστικών", "Όταν κάτι δεν δουλεύει. Περιέχει ονόματα και αποσπάσματα", onSendDiagnostics)
@@ -197,6 +226,37 @@ private fun Link(title: String, detail: String, onClick: () -> Unit) {
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Colours(chosen: Accent, onChoose: (Accent) -> Unit) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Χρώμα", style = MaterialTheme.typography.bodyLarge)
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Accent.entries.forEach { accent ->
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(if (dark) accent.dark else accent.light)
+                        .selectable(accent == chosen, role = Role.RadioButton) { onChoose(accent) }
+                        .semantics { contentDescription = accent.label },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (accent == chosen) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+                }
+            }
+        }
+        Text(
+            "Το εικονίδιο αλλάζει μόλις βγεις από την εφαρμογή.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
