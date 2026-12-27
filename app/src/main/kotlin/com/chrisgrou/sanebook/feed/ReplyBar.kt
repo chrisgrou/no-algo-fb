@@ -185,7 +185,7 @@ internal fun ReplyBar(
                 Names(extras.suggestions) { extras.onPickName(it, cursor) }
                 extras.attachment?.takeIf { !editing }?.let { AttachmentRow(it, text.isNotBlank(), sending, extras.onDropAttachment) }
                 Row(
-                    Modifier.padding(start = 12.dp, end = 12.dp, top = if (writing) 0.dp else 9.dp, bottom = if (writing) 0.dp else 9.dp),
+                    Modifier.padding(start = 12.dp, end = 12.dp, top = if (writing) 6.dp else 9.dp, bottom = if (writing) 0.dp else 9.dp),
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {

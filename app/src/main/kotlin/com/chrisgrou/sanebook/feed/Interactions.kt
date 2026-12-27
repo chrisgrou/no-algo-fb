@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.resume
 
@@ -85,11 +86,13 @@ class Interactions(private val context: Context) {
         val edited = controller.editing
         if (edited != null) {
             val was = JSONObject.quote(edited.body.text)
-            val call = "edit(${JSONObject.quote(edited.id)}, $was, ${JSONObject.quote(text)})"
+            val tags = mentionRanges(text, controller.mentions)
+            val names = JSONArray(tags.map { it.second.name })
+            val call = "edit(${JSONObject.quote(edited.id)}, $was, ${JSONObject.quote(text)}, $names)"
             run(controller, call, temporary = false) { result ->
                 controller.sending = false
                 if (result == "done") {
-                    controller.showEdited(edited.id, text)
+                    controller.showEdited(edited.id, text, tags.map { it.first })
                     controller.stopEditing()
                 } else {
                     controller.sendError = explain(result)

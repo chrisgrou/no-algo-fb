@@ -117,6 +117,7 @@ class CommentsController(
     var editing by mutableStateOf<PostComment?>(null)
         private set
     private var draftBefore = ""
+    private var mentionsBefore = emptyList<Mention>()
     var sending by mutableStateOf(false)
     var sendError by mutableStateOf<String?>(null)
 
@@ -527,8 +528,10 @@ class CommentsController(
         stopEditing()
         replyTo = null
         draftBefore = draft
+        mentionsBefore = mentions
         editing = comment
         draft = comment.body.text
+        mentions = comment.body.tags().map { Mention(it, it, "") }
         caret = null
     }
 
@@ -538,14 +541,20 @@ class CommentsController(
         editing = null
         sendError = null
         draft = draftBefore
+        mentions = mentionsBefore
+        mentionsBefore = emptyList()
         caret = null
         draftBefore = ""
     }
 
     /** Shows a changed comment at once; the page doesn't send it again. */
-    fun showEdited(id: String, text: String) {
+    fun showEdited(id: String, text: String, tags: List<IntRange>) {
         val old = comments[id] ?: return
-        comments[id] = old.copy(body = old.body.copy(text = text, textLinks = emptyList()))
+        val links = tags.mapNotNull { range ->
+            old.body.textLinks.firstOrNull { old.body.text.substring(it.start, it.end) == text.substring(range) }
+                ?.copy(start = range.first, end = range.last + 1)
+        }
+        comments[id] = old.copy(body = old.body.copy(text = text, textLinks = links))
         rows = arrange(ofPost(comments.values, post.id), sort, wantedComment)
     }
 

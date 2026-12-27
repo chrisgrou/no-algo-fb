@@ -54,6 +54,10 @@ fun nameBeingTyped(beforeCursor: String): String? =
     NAME_BEING_TYPED.find(beforeCursor)?.groupValues?.get(1)
         ?.takeIf { it.trim().length <= MAX_QUERY && it.trim().split(' ').size <= MAX_QUERY_WORDS }
 
+/** The names in a comment that are tags; other links are made anew from their text. */
+fun PostBody.tags(): List<String> =
+    textLinks.sortedBy { it.start }.filter { it.source(text) != null }.map { text.substring(it.start, it.end) }
+
 /** Too few letters bring anyone from Facebook. */
 fun enoughToAsk(query: String): Boolean = query.trim().length >= MIN_QUERY
 

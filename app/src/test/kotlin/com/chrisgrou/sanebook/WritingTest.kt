@@ -2,10 +2,13 @@ package com.chrisgrou.sanebook
 
 import com.chrisgrou.sanebook.feed.Mention
 import com.chrisgrou.sanebook.feed.NameSuggestion
+import com.chrisgrou.sanebook.feed.PostBody
+import com.chrisgrou.sanebook.feed.TextLink
 import com.chrisgrou.sanebook.feed.matching
 import com.chrisgrou.sanebook.feed.mentionRanges
 import com.chrisgrou.sanebook.feed.nameBeingTyped
 import com.chrisgrou.sanebook.feed.partsOf
+import com.chrisgrou.sanebook.feed.tags
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -47,6 +50,12 @@ class WritingTest {
             partsOf("Γεια Bob και Ann Lee!", listOf(ann, bob)).toString(),
         )
         assertEquals("""[{"text":"μόνο κείμενο"}]""", partsOf("μόνο κείμενο", emptyList()).toString())
+    }
+
+    @Test
+    fun tagsOfAComment() {
+        val links = listOf(TextLink(9, 12, "https://x/b", "User"), TextLink(0, 3, "https://x/a", "Page"), TextLink(13, 17, "https://x/t", "Hashtag"))
+        assertEquals(listOf("Ann", "Bob"), PostBody(null, null, null, "Ann, και Bob #tag", emptyList(), null, textLinks = links).tags())
     }
 
     @Test

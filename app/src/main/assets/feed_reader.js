@@ -1639,14 +1639,22 @@
 
   // A tag that text got into is only text to Facebook, and the editor joins the two in one
   // piece. The user's old comments came out like that, without the space after the name too.
-  function stillTag(box, name, plain) {
+  function stillTags(box, names, plain) {
+    var nodes = pieces(box);
+    return names.every(function (name) {
+      var alone = nodes.filter(function (n) { return squeezed(n.data) === squeezed(name); }).length;
+      var joined = nodes.some(function (n) { return n.data.indexOf(name) >= 0 && squeezed(n.data) !== squeezed(name); });
+      if (joined && alone < names.filter(function (other) { return other === name; }).length) return false;
+      var spaced = function (text) { return new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + '\\s').test(text); };
+      return !new RegExp('^\\s*' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' ').test(plain) || spaced(box.textContent);
+    });
+  }
+
+  function pieces(box) {
+    var found = [];
     var walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) {
-      var piece = walker.currentNode.data;
-      if (piece.indexOf(name) >= 0 && squeezed(piece) !== squeezed(name)) return false;
-    }
-    var spaced = function (text) { return new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + '\\s').test(text); };
-    return !spaced(plain) || spaced(box.textContent);
+    while (walker.nextNode()) found.push(walker.currentNode);
+    return found;
   }
 
   // [parts]: pieces of text and mentions, in order.
@@ -1658,9 +1666,8 @@
     };
     var names = parts.filter(function (part) { return part.mention; }).map(function (part) { return part.mention; });
     var finish = function () {
-      var broken = names.filter(function (name) { return !stillTag(box, name, plain); });
-      if (broken.length) {
-        note('no longer a tag: "' + broken[0] + '" in "' + box.textContent.slice(0, 80) + '" ' + anatomy(box).slice(0, 300));
+      if (!stillTags(box, names, plain)) {
+        note('no longer tags: "' + names.join(', ') + '" in "' + box.textContent.slice(0, 80) + '" ' + anatomy(box).slice(0, 300));
         giveUp('tag');
         return;
       }
@@ -1939,7 +1946,8 @@
   // Changing one's own comment. The names of the menu's entry and of the box are not from a
   // capture, so each step checks what it has got: the box must hold the comment's present
   // text, and exactly the new one before it is saved. Only "Edit" is chosen here.
-  function edit(key, was, text) {
+  // [tags]: the names in the new text that are tags in the old one, in order.
+  function edit(key, was, text, tags) {
     note('edit ' + key);
     var box = null;
     var giveUp = function (why) {
@@ -1960,19 +1968,122 @@
         })[0];
       }, 8000, function (found) {
         box = found;
-        retype(box, text, giveUp, function () {
+        (tags && tags.length ? retypeAround : retype)(box, text, giveUp, function () {
           confirm('edit', function () {
             box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
           }, 15000, function () {
             var now = articleOf(key);
             return !shown(box) && !!now && squeezed(now.textContent).indexOf(squeezed(text)) >= 0;
           });
-        });
+        }, was, tags);
       }, function () {
         note('boxes: ' + boxes().map(boxLabel).join(' | '));
         giveUp('box');
       });
     }, giveUp);
+  }
+
+  // Where in [nodes] the character [offset] of their [text] is. Line breaks are not in them.
+  function placeOf(nodes, text, offset) {
+    var node = 0;
+    var inside = 0;
+    for (var i = 0; i < offset; i++) {
+      while (nodes[node] && inside >= nodes[node].data.length) { node++; inside = 0; }
+      if (text[i] === '\n' && (!nodes[node] || nodes[node].data[inside] !== '\n')) continue;
+      if (!nodes[node] || squeezed(nodes[node].data[inside]) !== squeezed(text[i])) return null;
+      inside++;
+    }
+    return nodes[node] ? { node: nodes[node], offset: inside } : null;
+  }
+
+  // Changes only what is around the tags: typed anew, they would be plain text.
+  function retypeAround(box, text, giveUp, then, was, tags) {
+    // What is before, between and after them.
+    var around = function (whole) {
+      var from = 0;
+      var parts = [];
+      for (var i = 0; i < tags.length; i++) {
+        var at = whole.indexOf(tags[i], from);
+        if (at < 0) return null;
+        parts.push(whole.slice(from, at));
+        from = at + tags[i].length;
+      }
+      return parts.concat(whole.slice(from));
+    };
+    var before = around(was);
+    var after = around(text);
+    if (!before || !after) { giveUp('tag'); return; }
+    // From the end, so that what is still to change stays where it was.
+    (function change(index) {
+      if (index < 0) {
+        if (squeezed(box.textContent) !== squeezed(text)) { giveUp('typing'); return; }
+        if (!stillTags(box, tags, text)) { note('no longer tags: ' + anatomy(box).slice(0, 300)); giveUp('tag'); return; }
+        then();
+        return;
+      }
+      if (before[index] === after[index]) { change(index - 1); return; }
+      var nodes = pieces(box);
+      var places = [];
+      var from = 0;
+      tags.forEach(function (name) {
+        for (var i = from; i < nodes.length && squeezed(nodes[i].data) !== squeezed(name); i++);
+        places.push(i);
+        from = i + 1;
+      });
+      if (places[places.length - 1] >= nodes.length) { note('tags not found: ' + anatomy(box).slice(0, 300)); giveUp('tag'); return; }
+      var first = index ? places[index - 1] + 1 : 0;
+      var last = (index < tags.length ? places[index] : nodes.length) - 1;
+      var range = document.createRange();
+      if (first <= last) {
+        range.setStart(nodes[first], 0);
+        range.setEnd(nodes[last], nodes[last].data.length);
+      } else if (index) {
+        range.setStart(nodes[first - 1], nodes[first - 1].data.length);
+      } else {
+        range.setStart(nodes[0], 0);
+      }
+      // Only what differs: a space left beside a tag keeps what is written out of it.
+      var old = before[index];
+      var fresh = after[index];
+      var head = 0;
+      while (head < old.length && head < fresh.length && old[head] === fresh[head]) head++;
+      var tail = 0;
+      while (tail < old.length - head && tail < fresh.length - head && old[old.length - 1 - tail] === fresh[fresh.length - 1 - tail]) tail++;
+      var start = first <= last && placeOf(nodes.slice(first, last + 1), old, head);
+      var end = first <= last && placeOf(nodes.slice(first, last + 1), old, old.length - tail);
+      if (start && end) {
+        range.setStart(start.node, start.offset);
+        range.setEnd(end.node, end.offset);
+        fresh = fresh.slice(head, fresh.length - tail);
+      }
+      var pick = function () {
+        box.focus();
+        var selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+      };
+      var others = squeezed(before.slice(0, index).join('')).length + squeezed(after.slice(index + 1).join('')).length + squeezed(tags.join('')).length;
+      var right = function () { return squeezed(box.textContent).length === others + squeezed(after[index]).length; };
+      var held = box.textContent;
+      pick();
+      // The page's editor hears of a changed selection a moment later.
+      setTimeout(function () {
+        safely(function () {
+          if (!fresh) { document.execCommand('delete'); return; }
+          var data = new DataTransfer();
+          data.setData('text/plain', fresh);
+          box.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+        });
+        setTimeout(function () {
+          safely(function () {
+            if (box.textContent === held && fresh) { pick(); document.execCommand('insertText', false, fresh); }
+          });
+          setTimeout(function () {
+            safely(function () { if (right()) change(index - 1); else giveUp('typing'); });
+          }, 500);
+        }, 500);
+      }, 150);
+    })(tags.length);
   }
 
   function retype(box, text, giveUp, then) {
@@ -2120,10 +2231,10 @@
     },
     // The steps of what was done, oldest first.
     record: function () { return trace.join('\n'); },
-    edit: function (key, was, text) {
+    edit: function (key, was, text, tags) {
       if (action === 'working') return 'busy';
       action = 'working';
-      safely(function () { edit(key, was, text); });
+      safely(function () { edit(key, was, text, tags); });
       return 'started';
     },
     state: function () {
