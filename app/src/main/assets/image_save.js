@@ -37,18 +37,12 @@
     if (window.__ffwLog) window.__ffwLog('save: ' + text);
   }
 
+  // From an on-device capture: a [role=dialog] of buttons named "Save", "I don't want to see
+  // this" and "Find support or report photo".
   function isPhotoMenuSave(target) {
-    var row = target.closest && target.closest('[role="button"],[role="menuitem"],[data-action-id],a');
-    // Icons are letters of a font of Facebook's, outside the alphabet.
-    if (!row || row.textContent.replace(/[^\x20-\x7e]/g, '').trim() !== 'Save') return false;
-    var menu = row;
-    for (var i = 0; i < 5 && menu.parentElement; i++) {
-      menu = menu.parentElement;
-      // Longer than a menu: the page around it.
-      if (menu.textContent.length > 200) return false;
-      if (/report photo/i.test(menu.textContent)) return true;
-    }
-    return false;
+    var row = target.closest && target.closest('[role="button"][aria-label="Save"]');
+    var menu = row && row.closest('[role="dialog"]');
+    return !!menu && !!menu.querySelector('[role="button"][aria-label*="report photo"]');
   }
 
   document.addEventListener('click', function (e) {
