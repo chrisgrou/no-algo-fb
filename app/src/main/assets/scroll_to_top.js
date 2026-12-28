@@ -22,10 +22,10 @@
 
   function buttonSize() {
     try {
-      var size = window.NativeDisplay ? window.NativeDisplay.getButtonSize() : 52;
-      return size > 0 ? size : 52;
+      var size = window.NativeDisplay ? window.NativeDisplay.getButtonSize() : 48;
+      return size > 0 ? size : 48;
     } catch (e) {
-      return 52;
+      return 48;
     }
   }
 
@@ -46,8 +46,8 @@
     button.setAttribute('aria-label', 'Επιστροφή στην κορυφή');
     button.style.position = 'fixed';
     button.style.left = '50%';
-    // Where a thumb is, rather than at the very edge: 20 was hard to press.
-    button.style.bottom = '76px';
+    // Where a thumb is, rather than at the very edge: 20 was hard to press, 76 too high.
+    button.style.bottom = '48px';
     button.style.transform = 'translateX(-50%)';
     button.style.borderRadius = '50%';
     button.style.display = 'none';

@@ -20,7 +20,7 @@ private const val KEY_COMMENT_SORT = "comment_sort"
 private const val KEY_BUTTON_SIZE = "floating_button_size"
 const val MIN_BUTTON_SIZE = 44
 const val MAX_BUTTON_SIZE = 88
-const val DEFAULT_BUTTON_SIZE = 52
+const val DEFAULT_BUTTON_SIZE = 48
 
 // Where builds up to 181 kept the last two of [Hideable], as one switch each.
 private const val OLD_DRESS_PREFS = "dress"

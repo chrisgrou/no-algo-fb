@@ -657,7 +657,7 @@
       loading.id = '__ffwLoading';
       loading.setAttribute('role', 'progressbar');
       loading.setAttribute('aria-label', 'Φορτώνει');
-      loading.style.cssText = 'position:fixed;left:50%;bottom:20px;margin-left:-20px;z-index:999998;box-sizing:border-box;' +
+      loading.style.cssText = 'position:fixed;left:50%;bottom:108px;margin-left:-20px;z-index:999998;box-sizing:border-box;' +
         'width:40px;height:40px;padding:10px;border-radius:50%;background:rgba(35,41,48,0.94);pointer-events:none;';
       var ring = document.createElement('div');
       ring.style.cssText = 'box-sizing:border-box;width:20px;height:20px;border-radius:50%;' +
