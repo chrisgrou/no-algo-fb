@@ -13,6 +13,8 @@ import org.json.JSONObject
 data class DressState(
     /** The feed is what's on screen: not a post, a photo or a menu over it. */
     val feed: Boolean = false,
+    /** And that is Facebook's "Feeds", in order of time, not its home page. */
+    val feeds: Boolean = false,
     val dark: Boolean = true,
     /** The number on Facebook's own notifications tab. */
     val unread: Int = 0,
@@ -57,7 +59,7 @@ class DressBridge(
     @JavascriptInterface
     fun report(json: String) {
         val said = runCatching { JSONObject(json) }.getOrNull() ?: return
-        val state = DressState(said.optBoolean("feed"), said.optBoolean("dark", true), said.optInt("unread"))
+        val state = DressState(said.optBoolean("feed"), said.optBoolean("feeds"), said.optBoolean("dark", true), said.optInt("unread"))
         _state.value = state
         preferences.setDark(state.dark)
     }

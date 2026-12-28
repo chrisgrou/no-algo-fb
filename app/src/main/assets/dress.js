@@ -313,6 +313,7 @@
     window.__ffwFeedShown = shown;
     report({
       feed: window.__ffwFeedShown,
+      feeds: !!chronological && shown,
       dark: !!document.querySelector('.dark-mode'),
       unread: unread(),
     });

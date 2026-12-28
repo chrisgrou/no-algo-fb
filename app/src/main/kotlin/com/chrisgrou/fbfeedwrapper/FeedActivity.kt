@@ -362,6 +362,9 @@ private fun App(
     // that instead via WebChromeClient.onReceivedTitle.
     var isBaseFeed by remember { mutableStateOf(true) }
 
+    // Back must not lead from the home page to where it was left for.
+    val forgetHistory = remember { booleanArrayOf(false) }
+
     // Built once here, for as long as this Activity lives — deliberately not inside
     // FbWebViewScreen's AndroidView factory, where it used to be. A factory lambda runs
     // again every time its AndroidView re-enters composition, so opening Settings and
@@ -383,7 +386,13 @@ private fun App(
             dressBridge = dressBridge,
             tabPreferences = tabPreferences,
             historyPreferences = historyPreferences,
-            onHistoryChanged = { canGoBack = it.canGoBack() },
+            onHistoryChanged = {
+                if (forgetHistory[0]) {
+                    forgetHistory[0] = false
+                    it.clearHistory()
+                }
+                canGoBack = it.canGoBack()
+            },
             onBaseFeedChanged = { isBaseFeed = it },
             onSaveImage = onSaveImage,
             onSaveImageDataUrl = onSaveImageDataUrl,
@@ -441,6 +450,10 @@ private fun App(
                     page = kind
                 },
                 onOpenSettings = { screen = Screen.Settings },
+                onHome = {
+                    forgetHistory[0] = true
+                    webView.loadUrl(FEED_URL)
+                },
                 tabPreferences = tabPreferences,
             )
             Screen.Settings -> SettingsScreen(
@@ -653,6 +666,7 @@ private fun FbWebViewScreen(
     unread: Int,
     onOpenPage: (PageKind) -> Unit,
     onOpenSettings: () -> Unit,
+    onHome: () -> Unit,
     tabPreferences: TabPreferences,
 ) {
     val allowedPages by settingsViewModel.allowedPages.collectAsState()
@@ -713,8 +727,8 @@ private fun FbWebViewScreen(
     // it falls straight through to the default (exit the app) instead of stepping back
     // through the page the user was just on — opening a post, going back, and getting
     // dumped on the Android home screen instead of the feed.
-    BackHandler(enabled = canGoBack) {
-        webView.goBack()
+    BackHandler(enabled = canGoBack || dressState.feeds) {
+        if (dressState.feeds) onHome() else webView.goBack()
     }
 
     // The keyboard takes its room from the page.
@@ -737,18 +751,24 @@ private fun FbWebViewScreen(
         )
 
         AnimatedVisibility(
-            visible = dressed && dressState.feed && barShown,
+            // In "Feeds" Facebook's own title is under it, and would come out in its place.
+            visible = dressed && dressState.feed && (barShown || dressState.feeds),
             enter = slideInVertically { -it },
             exit = slideOutVertically { -it },
         ) {
             FeedTopBar(
                 mine = filteringEnabled,
-                onMine = displayPreferences::setFilteringEnabled,
+                onMine = { mine ->
+                    // The star again, in "Feeds", is for the home page's.
+                    if (mine && filteringEnabled && dressState.feeds) onHome()
+                    displayPreferences.setFilteringEnabled(mine)
+                },
                 unread = unread,
                 onMenu = { webView.loadUrl(MENU_URL) },
                 onSearch = { onOpenPage(PageKind.Search) },
                 onNotifications = { onOpenPage(PageKind.Notifications) },
                 onSettings = onOpenSettings,
+                onBack = if (dressState.feeds) onHome else null,
             )
         }
 

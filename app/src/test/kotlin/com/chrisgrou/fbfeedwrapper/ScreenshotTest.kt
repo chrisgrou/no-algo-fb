@@ -59,6 +59,7 @@ class ScreenshotTest {
     private fun Bars() = Column {
         FeedTopBar(mine = true, onMine = {}, unread = 3, onMenu = {}, onSearch = {}, onNotifications = {}, onSettings = {})
         FeedTopBar(mine = false, onMine = {}, unread = 0, onMenu = {}, onSearch = {}, onNotifications = {}, onSettings = {})
+        FeedTopBar(mine = true, onMine = {}, unread = 12, onMenu = {}, onSearch = {}, onNotifications = {}, onSettings = {}, onBack = {})
         SearchBar(onBack = {}, onClose = {}, onSearch = {})
         DebugButton(visible = true, onClick = {})
         DebugButton(visible = false, onClick = {})

@@ -13,6 +13,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Facebook
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Menu
@@ -45,7 +46,9 @@ val BarHeight = 58.dp
 /** How far the finger has to go one way for the bar to follow. */
 private val Slack = 12.dp
 
-/** The app's bar, over the page's top. The page is Facebook's all the while. */
+/** The app's bar, over the page's top. The page is Facebook's all the while.
+ *
+ *  [onBack] is for "Feeds", whose own way back is under the bar. */
 @Composable
 fun FeedTopBar(
     mine: Boolean,
@@ -55,12 +58,18 @@ fun FeedTopBar(
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
     onSettings: () -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     Surface(color = MaterialTheme.colorScheme.bar, contentColor = MaterialTheme.colorScheme.onSurface) {
         Row(
-            Modifier.fillMaxWidth().height(BarHeight).padding(start = 12.dp, end = 4.dp),
+            Modifier.fillMaxWidth().height(BarHeight).padding(start = if (onBack == null) 12.dp else 4.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Filled.ArrowBack, contentDescription = "Πίσω στην αρχική")
+                }
+            }
             ViewSwitch(mine, onMine)
             Spacer(Modifier.weight(1f))
             // With all of Facebook on, its own is right below.
