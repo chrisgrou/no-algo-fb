@@ -39,6 +39,20 @@ class DressBridge(
     private val _state = MutableStateFlow(DressState(dark = preferences.dark.value))
     val state: StateFlow<DressState> = _state.asStateFlow()
 
+    private val _post = MutableStateFlow<String?>(null)
+    /** The address of a post Facebook didn't open when it was tapped (see feed_place.js). */
+    val post: StateFlow<String?> = _post.asStateFlow()
+
+    @JavascriptInterface
+    fun openPost(url: String) {
+        // Any frame of the page can call this.
+        if (url.startsWith("https://m.facebook.com/")) _post.value = url
+    }
+
+    fun postClosed() {
+        _post.value = null
+    }
+
     @JavascriptInterface
     fun getLook(): String {
         val accent = preferences.accent.value

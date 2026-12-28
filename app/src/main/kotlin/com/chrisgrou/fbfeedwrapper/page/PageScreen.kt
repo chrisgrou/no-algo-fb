@@ -87,7 +87,7 @@ internal fun leadsToNotifications(previous: String?, current: String?): Boolean 
 private const val NOTIFICATIONS_URL = "https://m.facebook.com/notifications"
 private const val SEARCH_URL_PREFIX = "https://m.facebook.com/search/top/?q="
 
-enum class PageKind { Notifications, Search }
+enum class PageKind { Notifications, Search, Post }
 
 /**
  * A page of Facebook's beside the feed, opened by the user and closed for good on the way
@@ -96,11 +96,13 @@ enum class PageKind { Notifications, Search }
  * The notifications hang from the bar, over the feed. What is opened from them, or from
  * what a search found, looks as it does when opened from the feed: the whole screen, with
  * nothing on it but Facebook's page. From a notification's post the way back is to the feed,
- * from a search's to what else it found.
+ * from a search's to what else it found. A [PageKind.Post] is a post of the feed itself, at
+ * [address], for when Facebook doesn't open it there.
  */
 @Composable
 fun PageScreen(
     kind: PageKind,
+    address: String? = null,
     onClose: () -> Unit,
     dressPreferences: DressPreferences,
     displayPreferences: FeedDisplayPreferences,
@@ -113,7 +115,7 @@ fun PageScreen(
 ) {
     val context = LocalContext.current
     var webView by remember { mutableStateOf<WebView?>(null) }
-    val dress = remember { DressBridge(dressPreferences, displayPreferences, bar = false) }
+    val dress = remember { DressBridge(dressPreferences, displayPreferences, bar = false).apply { list = kind != PageKind.Post } }
     // Where the list is among the pages gone through, from which on something of it is open.
     var listAt by remember { mutableIntStateOf(0) }
     var listComing by remember { mutableStateOf(false) }
@@ -143,7 +145,7 @@ fun PageScreen(
                 }
                 val wasDeeper = deeper
                 deeper = at > listAt
-                dress.list = !deeper
+                dress.list = !deeper && kind != PageKind.Post
                 shown = true
                 zoomed = false
                 // Facebook's own arrow on the post: back to the list, or on to a second feed.
@@ -167,7 +169,13 @@ fun PageScreen(
         view.loadUrl(url)
     }
 
-    LaunchedEffect(Unit) { if (kind == PageKind.Notifications) open(NOTIFICATIONS_URL) }
+    LaunchedEffect(Unit) {
+        when (kind) {
+            PageKind.Notifications -> open(NOTIFICATIONS_URL)
+            PageKind.Post -> address?.let(::open)
+            PageKind.Search -> Unit
+        }
+    }
 
     webView?.let { view -> KeepWithActivity(view) }
 
@@ -230,6 +238,7 @@ fun PageScreen(
             }
             page()
         }
+        PageKind.Post -> page()
         PageKind.Search -> Column(Modifier.fillMaxSize()) {
             // Kept while out of sight, for the words in it.
             Box(if (deeper) Modifier.height(0.dp).clipToBounds() else Modifier) {

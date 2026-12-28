@@ -306,6 +306,7 @@
       if (post.parentElement && post.parentElement.closest(POST_SELECTOR)) continue;
       if (!scroller) scroller = post.closest(SCROLLER_SELECTOR);
       if (!force && post.hasAttribute(DECIDED_ATTR)) continue;
+      if (window.__ffwIsComment(post)) continue;
       considered++;
 
       var name = sourceNameFor(post);
@@ -699,6 +700,7 @@
           var post = candidates[c];
           if (post.hasAttribute(HIDDEN_ATTR) || post.hasAttribute(DECIDED_ATTR)) continue;
           if (post.parentElement && post.parentElement.closest(POST_SELECTOR)) continue;
+          if (window.__ffwIsComment(post)) continue;
           var name = sourceNameFor(post);
           if (name && filteringEnabled() && allowed.size > 0 && !allowed.has(name)) {
             post.setAttribute(HIDDEN_ATTR, '1');

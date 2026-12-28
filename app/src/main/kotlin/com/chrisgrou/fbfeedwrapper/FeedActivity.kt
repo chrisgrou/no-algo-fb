@@ -486,6 +486,11 @@ private fun App(
 
     // Over the feed, which stays as it is underneath.
     var page by remember { mutableStateOf<PageKind?>(null) }
+    val post by dressBridge.post.collectAsState()
+    LaunchedEffect(post) {
+        if (post == null) return@LaunchedEffect
+        if (page == null && screen == Screen.Feed) page = PageKind.Post else dressBridge.postClosed()
+    }
 
     // Handles a Facebook link tapped while the app was already running (singleTask
     // hands FeedActivity.onNewIntent the new intent instead of recreating anything —
@@ -497,6 +502,7 @@ private fun App(
         webView.loadUrl(url)
         screen = Screen.Feed
         page = null
+        dressBridge.postClosed()
         onPendingExternalUrlHandled()
     }
 
@@ -601,7 +607,11 @@ private fun App(
         page?.let { kind ->
             PageScreen(
                 kind = kind,
-                onClose = { page = null },
+                address = post,
+                onClose = {
+                    page = null
+                    dressBridge.postClosed()
+                },
                 dressPreferences = dressPreferences,
                 displayPreferences = displayPreferences,
                 onSaveImage = onSaveImage,

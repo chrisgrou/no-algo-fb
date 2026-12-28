@@ -6,9 +6,22 @@
 (function () {
   if (window.__ffwIsFeedPage) return;
 
-  function isFeedPage() {
-    return document.title === 'Facebook' && (location.pathname === '/' || location.pathname === '');
+  // And neither is enough after a reaction to a reply: the page of the replies then has the
+  // feed's title and its address for a moment, in which the filter took replies for posts of
+  // sources not wanted. A comment is marked as a post is, and has a menu that no post has
+  // (true of every capture there is).
+  function isComment(el) {
+    var menu = el.querySelector('[aria-label^="Comment menu"]');
+    return !!menu && menu.closest('[data-tracking-duration-id]') === el;
   }
+
+  function isFeedPage() {
+    if (document.title !== 'Facebook' || (location.pathname !== '/' && location.pathname !== '')) return false;
+    var first = document.querySelector('[data-tracking-duration-id]');
+    return !first || !isComment(first);
+  }
+
+  window.__ffwIsComment = isComment;
 
   window.__ffwIsFeedPage = isFeedPage;
 
