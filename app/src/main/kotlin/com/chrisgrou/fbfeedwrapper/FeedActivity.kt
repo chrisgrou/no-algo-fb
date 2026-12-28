@@ -64,8 +64,12 @@ import com.chrisgrou.fbfeedwrapper.dress.showIcon
 import com.chrisgrou.fbfeedwrapper.filter.FeedFilterBridge
 import com.chrisgrou.fbfeedwrapper.history.HistoryScreen
 import com.chrisgrou.fbfeedwrapper.history.PostHistoryPreferences
+import com.chrisgrou.fbfeedwrapper.media.CLOSE_ZOOM_JS
 import com.chrisgrou.fbfeedwrapper.media.MediaBridge
 import com.chrisgrou.fbfeedwrapper.media.MediaDownloader
+import com.chrisgrou.fbfeedwrapper.media.VideoPlayer
+import com.chrisgrou.fbfeedwrapper.media.VideoSaver
+import com.chrisgrou.fbfeedwrapper.media.VideoSource
 import com.chrisgrou.fbfeedwrapper.nav.NavigationBridge
 import com.chrisgrou.fbfeedwrapper.page.PageKind
 import com.chrisgrou.fbfeedwrapper.page.PageScreen
@@ -95,6 +99,9 @@ private const val REFRESH_SCROLL_TOP_JS = "window.__ffwRefreshScrollTop && windo
 private const val REFRESH_DRESS_JS = "window.__ffwDress && window.__ffwDress();"
 private const val CAPTURE_HISTORY_JS = "window.__ffwCaptureHistory && window.__ffwCaptureHistory();"
 private const val SEARCH_URL_PREFIX = "https://m.facebook.com/search/top/?q="
+
+private const val VIDEO_CLOSED_JS = "window.__ffwVideo && window.__ffwVideo.closed();"
+private const val VIDEO_ON_FACEBOOK_JS = "window.__ffwVideo && window.__ffwVideo.onFacebook();"
 
 // See FeedActivity.isRecentDuplicateSave.
 private const val DUPLICATE_SAVE_WINDOW_MS = 15_000L
@@ -146,6 +153,9 @@ class FeedActivity : ComponentActivity() {
                 onSaveImage = ::saveImage,
                 onSaveImageDataUrl = ::saveImageDataUrl,
                 onImageResolveFailed = ::onImageResolveFailed,
+                onImageAsked = ::onImageAsked,
+                savingVideo = savingVideo,
+                onSaveVideo = ::saveVideo,
             )
         }
     }
@@ -273,6 +283,30 @@ class FeedActivity : ComponentActivity() {
         Toast.makeText(this, "Αποτυχία αποθήκευσης εικόνας: $reason", Toast.LENGTH_LONG).show()
     }
 
+    private fun onImageAsked() {
+        Toast.makeText(this, "Το Facebook ετοιμάζει τη φωτογραφία...", Toast.LENGTH_SHORT).show()
+    }
+
+    // The one being saved and how much of it, in percent. Goes on with the player closed.
+    private var savingVideo by mutableStateOf<Pair<VideoSource, Int>?>(null)
+
+    private fun saveVideo(source: VideoSource) = withStoragePermission {
+        if (savingVideo != null) {
+            Toast.makeText(this, "Κατεβαίνει ακόμα το προηγούμενο βίντεο", Toast.LENGTH_SHORT).show()
+            return@withStoragePermission
+        }
+        savingVideo = source to 0
+        activityScope.launch {
+            val result = VideoSaver.save(this@FeedActivity, source) { savingVideo = source to it }
+            savingVideo = null
+            val message = result.fold(
+                onSuccess = { if (it.small) "Το βίντεο αποθηκεύτηκε, αλλά σε μικρή ανάλυση" else "Το βίντεο αποθηκεύτηκε στη Συλλογή" },
+                onFailure = { "Αποτυχία αποθήκευσης βίντεο: ${it.message}" },
+            )
+            Toast.makeText(this@FeedActivity, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
     // The reason, not just pass/fail, so a network/CDN problem can be told apart from a
     // MediaStore one.
     private fun reportSaveResult(result: Result<Uri>) {
@@ -347,6 +381,9 @@ private fun App(
     onSaveImage: (String) -> Unit,
     onSaveImageDataUrl: (String) -> Unit,
     onImageResolveFailed: (String) -> Unit,
+    onImageAsked: () -> Unit,
+    savingVideo: Pair<VideoSource, Int>?,
+    onSaveVideo: (VideoSource) -> Unit,
 ) {
     var screen by remember { mutableStateOf(Screen.Feed) }
     // Activity-scoped, so results (list edits, sync imports, an update check) land
@@ -364,6 +401,10 @@ private fun App(
     val filterBridge = remember { FeedFilterBridge() }
     val navBridge = remember { NavigationBridge(onOpenSettings = { screen = Screen.Settings }) }
     var canGoBack by remember { mutableStateOf(false) }
+
+    // A photo made larger over the page, and a video with the page it was tapped on.
+    var zoomed by remember { mutableStateOf(false) }
+    var video by remember { mutableStateOf<Pair<WebView, VideoSource>?>(null) }
 
     // Back must not lead from the home page to where it was left for.
     val forgetHistory = remember { booleanArrayOf(false) }
@@ -393,10 +434,14 @@ private fun App(
                     it.clearHistory()
                 }
                 canGoBack = it.canGoBack()
+                zoomed = false
             },
             onSaveImage = onSaveImage,
             onSaveImageDataUrl = onSaveImageDataUrl,
             onImageResolveFailed = onImageResolveFailed,
+            onImageAsked = onImageAsked,
+            onVideo = { page, source -> video = page to source },
+            onZoom = { zoomed = it },
         )
     }
     LaunchedEffect(webView) { onWebViewCreated(webView) }
@@ -482,6 +527,7 @@ private fun App(
             Screen.Feed -> FbWebViewScreen(
                 webView = webView,
                 canGoBack = canGoBack,
+                zoomed = zoomed,
                 onDebugDump = onDebugDump,
                 settingsViewModel = settingsViewModel,
                 filterBridge = filterBridge,
@@ -555,6 +601,23 @@ private fun App(
                 onSaveImage = onSaveImage,
                 onSaveImageDataUrl = onSaveImageDataUrl,
                 onImageResolveFailed = onImageResolveFailed,
+                onImageAsked = onImageAsked,
+                onVideo = { from, source -> video = from to source },
+            )
+        }
+        video?.let { (from, source) ->
+            VideoPlayer(
+                source = source,
+                saving = savingVideo?.takeIf { it.first === source }?.second,
+                onSave = { onSaveVideo(source) },
+                onOpenOnFacebook = {
+                    video = null
+                    from.evaluateJavascript(VIDEO_ON_FACEBOOK_JS, null)
+                },
+                onDismiss = {
+                    video = null
+                    from.evaluateJavascript(VIDEO_CLOSED_JS, null)
+                },
             )
         }
     }
@@ -579,6 +642,9 @@ private fun createFeedWebView(
     onSaveImage: (String) -> Unit,
     onSaveImageDataUrl: (String) -> Unit,
     onImageResolveFailed: (String) -> Unit,
+    onImageAsked: () -> Unit,
+    onVideo: (WebView, VideoSource) -> Unit,
+    onZoom: (Boolean) -> Unit,
 ): WebView {
     // Lets `chrome://inspect` on a USB-connected desktop attach DevTools to this
     // WebView's live, authenticated session — the only practical way to read
@@ -666,6 +732,9 @@ private fun createFeedWebView(
                 onImageUrlCallback = onSaveImage,
                 onImageDataUrlCallback = onSaveImageDataUrl,
                 onImageResolveFailedCallback = onImageResolveFailed,
+                onImageAskedCallback = onImageAsked,
+                onVideoCallback = { onVideo(this, it) },
+                onZoomCallback = onZoom,
             ),
             "NativeMedia",
         )
@@ -682,6 +751,7 @@ private fun createFeedWebView(
 private fun FbWebViewScreen(
     webView: WebView,
     canGoBack: Boolean,
+    zoomed: Boolean,
     onDebugDump: () -> Unit,
     settingsViewModel: SettingsViewModel = viewModel(),
     filterBridge: FeedFilterBridge,
@@ -755,6 +825,8 @@ private fun FbWebViewScreen(
             webView.goBack()
         }
     }
+    // After the one above, to come before it.
+    BackHandler(enabled = zoomed) { webView.evaluateJavascript(CLOSE_ZOOM_JS, null) }
 
     // The keyboard takes its room from the page.
     var tallest by remember { mutableStateOf(IntSize.Zero) }
@@ -783,7 +855,7 @@ private fun FbWebViewScreen(
 
         AnimatedVisibility(
             // In "Feeds" Facebook's own title is under it, and would come out in its place.
-            visible = dressed && (openingLatest || dressState.feed && (barShown || dressState.feeds)),
+            visible = dressed && !zoomed && (openingLatest || dressState.feed && (barShown || dressState.feeds)),
             enter = slideInVertically { -it },
             exit = slideOutVertically { -it },
         ) {
@@ -809,7 +881,7 @@ private fun FbWebViewScreen(
         // since a post or a menu is what there is to capture.
         if (BuildConfig.DEBUG && debugButtonEnabled) {
             DebugButton(
-                visible = !typing && (barShown || !dressState.feed),
+                visible = !typing && !zoomed && (barShown || !dressState.feed),
                 onClick = onDebugDump,
                 // Level with the button to the top; elsewhere above the field of a comment.
                 modifier = Modifier.align(Alignment.BottomStart)

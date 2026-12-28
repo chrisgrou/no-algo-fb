@@ -20,15 +20,18 @@ private val INJECTED_ASSETS = listOf(
     "scroll_to_top.js",
     "bookmarks_nav.js",
     "image_save.js",
+    "photo_zoom.js",
+    "video_player.js",
     "dress.js",
 )
 
-/** For a page beside the feed: its looks and the photo saving, nothing about the feed. */
-val PAGE_ASSETS = listOf("feed_page.js", "feed_display.js", "image_save.js", "dress.js")
+/** For a page beside the feed: its looks, the photos and the videos, nothing about the feed. */
+val PAGE_ASSETS =
+    listOf("feed_page.js", "feed_display.js", "image_save.js", "photo_zoom.js", "video_player.js", "dress.js")
 
 /**
  * Injects the resume-guard, feed-filtering (Feature 1), post-history, nav-bar watchdog,
- * feed-display, scroll-to-top, bookmarks-nav and dressing scripts after every page load, keeps
+ * feed-display, scroll-to-top, bookmarks-nav, photo, video and dressing scripts after every page load, keeps
  * facebook.com navigation inside the WebView, and routes everything else — an article
  * link, a YouTube video, a shared website — out to the user's own browser/app instead.
  */

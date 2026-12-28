@@ -118,6 +118,8 @@
     var css = BLUE_TEXT.map(function (hex) { return inlineColor('color', hex, colors.accent); });
     css.push(inlineColor('background-color', '#0866ff', colors.strong));
     css.push(inlineColor('background-color', '#18191a', '#15191d'));
+    css.push(inlineColor('background-color', '#242526', '#15191d'));
+    css.push(inlineColor('background-color', '#252728', '#15191d'));
     // "See more" lies over the end of the text, in the card's own colour.
     css.push('html .dark-mode .truncatable-text-collapsed .truncatable-text-affordance{background-color:' + SURFACES['36,37,38'] + '!important}');
     // The veil over the page while it refreshes, light grey on a dark page too.
@@ -231,7 +233,7 @@
       for (var i = 0; i < ys.length; i++) {
         var at = document.elementFromPoint(window.innerWidth / 2, window.innerHeight * ys[i]);
         if (!at || at === document.body || at === root || at.id === 'screen-root') continue;
-        if (at.id.indexOf('__ffw') === 0) continue;
+        if (at.closest('[id^="__ffw"]')) continue;
         // Facebook's veil while it refreshes: what is under it is still what's on.
         if (at.closest('.loading-overlay')) continue;
         onTop = scroller.contains(at) || at.contains(scroller);

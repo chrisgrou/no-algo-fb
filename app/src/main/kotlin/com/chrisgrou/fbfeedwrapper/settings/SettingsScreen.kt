@@ -139,6 +139,7 @@ fun EnhancementsScreen(
 ) {
     val hidden by displayPreferences.hidden.collectAsState()
     val showScrollTopButton by displayPreferences.showScrollTopButton.collectAsState()
+    val ownPlayer by displayPreferences.ownPlayer.collectAsState()
     val dressed by dressPreferences.on.collectAsState()
     val buttonSize by displayPreferences.buttonSize.collectAsState()
     val resumeGuardEnabled by debugToggles.resumeGuardEnabled.collectAsState()
@@ -224,6 +225,13 @@ fun EnhancementsScreen(
                     leadingContent = { Icon(Icons.Filled.History, contentDescription = null) },
                     trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenHistory),
+                )
+                SectionTitle("Βίντεο")
+                ListItem(
+                    headlineContent = { Text("Δικός μας player") },
+                    supportingContent = { Text("Με κινήσεις, ταχύτητα και λήψη. Κλειστό: παίζουν μέσα στο Facebook") },
+                    trailingContent = { Switch(checked = ownPlayer, onCheckedChange = displayPreferences::setOwnPlayer) },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

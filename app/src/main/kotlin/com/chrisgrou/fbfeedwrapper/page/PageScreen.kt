@@ -61,7 +61,9 @@ import com.chrisgrou.fbfeedwrapper.dress.BarHeight
 import com.chrisgrou.fbfeedwrapper.dress.DressBridge
 import com.chrisgrou.fbfeedwrapper.dress.DressPreferences
 import com.chrisgrou.fbfeedwrapper.dress.bar
+import com.chrisgrou.fbfeedwrapper.media.CLOSE_ZOOM_JS
 import com.chrisgrou.fbfeedwrapper.media.MediaBridge
+import com.chrisgrou.fbfeedwrapper.media.VideoSource
 import com.chrisgrou.fbfeedwrapper.settings.FeedDisplayPreferences
 
 private const val IS_FEED_JS = "!!(window.__ffwIsFeedPage && window.__ffwIsFeedPage())"
@@ -88,6 +90,8 @@ fun PageScreen(
     onSaveImage: (String) -> Unit,
     onSaveImageDataUrl: (String) -> Unit,
     onImageResolveFailed: (String) -> Unit,
+    onImageAsked: () -> Unit,
+    onVideo: (WebView, VideoSource) -> Unit,
 ) {
     val context = LocalContext.current
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -97,13 +101,21 @@ fun PageScreen(
     var listComing by remember { mutableStateOf(false) }
     var deeper by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(false) }
+    var zoomed by remember { mutableStateOf(false) }
 
     fun open(url: String) {
         val view = webView ?: createPage(
             context,
             dress,
             displayPreferences,
-            MediaBridge(onSaveImage, onSaveImageDataUrl, onImageResolveFailed),
+            MediaBridge(
+                onImageUrlCallback = onSaveImage,
+                onImageDataUrlCallback = onSaveImageDataUrl,
+                onImageResolveFailedCallback = onImageResolveFailed,
+                onImageAskedCallback = onImageAsked,
+                onVideoCallback = { source -> webView?.let { onVideo(it, source) } },
+                onZoomCallback = { zoomed = it },
+            ),
             onMoved = {
                 val at = it.copyBackForwardList().currentIndex
                 if (listComing) {
@@ -114,6 +126,7 @@ fun PageScreen(
                 deeper = at > listAt
                 dress.list = !deeper
                 shown = true
+                zoomed = false
                 // Facebook's own arrow on the post: back to the list, or on to a second feed.
                 if (kind == PageKind.Notifications && wasDeeper && !deeper) onClose()
                 if (deeper) it.evaluateJavascript(IS_FEED_JS) { feed -> if (feed == "true") onClose() }
@@ -133,6 +146,10 @@ fun PageScreen(
 
     fun back() {
         val view = webView
+        if (view != null && zoomed) {
+            view.evaluateJavascript(CLOSE_ZOOM_JS, null)
+            return
+        }
         // The first page after the notifications is what was opened from them.
         val first = if (kind == PageKind.Notifications) listAt + 1 else 0
         if (view != null && view.canGoBack() && view.copyBackForwardList().currentIndex > first) {

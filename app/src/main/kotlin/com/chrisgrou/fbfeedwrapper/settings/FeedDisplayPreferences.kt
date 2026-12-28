@@ -12,6 +12,7 @@ private const val PREFS_NAME = "feed_display"
 private const val KEY_FILTERING_ENABLED = "filtering_enabled"
 private const val KEY_FILTER_LATEST = "filter_latest"
 private const val KEY_SHOW_SCROLL_TOP = "show_scroll_top_button"
+private const val KEY_OWN_PLAYER = "own_player"
 private const val KEY_BUTTON_SIZE = "floating_button_size"
 const val MIN_BUTTON_SIZE = 44
 const val MAX_BUTTON_SIZE = 88
@@ -70,6 +71,9 @@ class FeedDisplayPreferences(context: Context) {
     private val _showScrollTopButton = MutableStateFlow(prefs.getBoolean(KEY_SHOW_SCROLL_TOP, true))
     val showScrollTopButton: StateFlow<Boolean> = _showScrollTopButton.asStateFlow()
 
+    private val _ownPlayer = MutableStateFlow(prefs.getBoolean(KEY_OWN_PLAYER, true))
+    val ownPlayer: StateFlow<Boolean> = _ownPlayer.asStateFlow()
+
     private val _buttonSize = MutableStateFlow(prefs.getInt(KEY_BUTTON_SIZE, DEFAULT_BUTTON_SIZE))
     val buttonSize: StateFlow<Int> = _buttonSize.asStateFlow()
 
@@ -113,6 +117,11 @@ class FeedDisplayPreferences(context: Context) {
         _showScrollTopButton.value = enabled
     }
 
+    fun setOwnPlayer(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_OWN_PLAYER, enabled).apply()
+        _ownPlayer.value = enabled
+    }
+
     fun setButtonSize(size: Int) {
         val clamped = size.coerceIn(MIN_BUTTON_SIZE, MAX_BUTTON_SIZE)
         prefs.edit().putInt(KEY_BUTTON_SIZE, clamped).apply()
@@ -140,6 +149,9 @@ class FeedDisplayPreferences(context: Context) {
 
     @JavascriptInterface
     fun getShowScrollTopButton(): Boolean = _showScrollTopButton.value
+
+    @JavascriptInterface
+    fun getOwnPlayer(): Boolean = _ownPlayer.value
 
     @JavascriptInterface
     fun getButtonSize(): Int = _buttonSize.value
