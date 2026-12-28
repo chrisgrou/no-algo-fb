@@ -381,7 +381,9 @@
   // Screens of posts to keep ready below the one being read. Further away than NEAR the
   // page is nudged only once for each touch or batch: Facebook may not care yet, and
   // someone may be reading.
-  var AHEAD = 3;
+  // Facebook mostly answers within a second or three, but now and then takes fifteen (on-device
+  // capture), and three screens are read faster than that.
+  var AHEAD = 6;
   var NEAR = 1;
   var SETTLE_MS = 250;
 
@@ -406,6 +408,17 @@
     loadLog.push(new Date().toISOString().substring(11, 23) + ' ' + text + ' | screens left ' + left.toFixed(1));
     if (loadLog.length > 120) loadLog.shift();
   }
+
+  // Whether a wait was Facebook's own answer being slow.
+  try {
+    new PerformanceObserver(function (list) {
+      list.getEntries().forEach(function (e) {
+        if (e.initiatorType !== 'fetch' && e.initiatorType !== 'xmlhttprequest') return;
+        if (e.duration < 1500) return;
+        logLoad('slow answer: ' + (e.duration / 1000).toFixed(1) + 's ' + e.name.split('?')[0].slice(-60));
+      });
+    }).observe({ type: 'resource' });
+  } catch (e) { /* only for the capture */ }
 
   var loggedCount = 0;
   function logBatch() {
