@@ -1,7 +1,7 @@
 // Floating "back to top" button, bottom-center (Feature: scroll to top). Shown once
 // the user has scrolled down meaningfully on the main feed, hidden near the top and
 // on any other screen (a post, Replies, ...) — purely additive, same approach as
-// nav_override.js's overlay: an independent element of our own, never a mutation of
+// bookmarks_nav.js: an independent element of our own, never a mutation of
 // Facebook's own DOM. Togglable from Settings → Βελτιώσεις (see
 // FeedDisplayPreferences.showScrollTopButton), same on/off-in-Settings shape as the
 // hide-reactions/hide-suggested toggles in feed_display.js.

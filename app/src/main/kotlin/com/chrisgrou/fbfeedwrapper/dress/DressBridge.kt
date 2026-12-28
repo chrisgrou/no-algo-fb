@@ -4,6 +4,7 @@ import android.webkit.JavascriptInterface
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.chrisgrou.fbfeedwrapper.settings.FeedDisplayPreferences
+import com.chrisgrou.fbfeedwrapper.settings.Hideable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,9 +47,9 @@ class DressBridge(
             .put("on", preferences.on.value)
             .put("bar", bar)
             .put("list", list)
-            .put("mine", displayPreferences.filteringEnabled.value)
-            .put("hideStories", preferences.hideStories.value)
-            .put("hideComposer", preferences.hideComposer.value)
+            .put("mine", displayPreferences.view.value != FeedView.All)
+            .put("hideStories", displayPreferences.hides(Hideable.Stories))
+            .put("hideComposer", displayPreferences.hides(Hideable.Composer))
             .put("accent", hex(if (dark) accent.dark else accent.light))
             // Under white text, so the deep one in either theme.
             .put("strong", hex(accent.light))

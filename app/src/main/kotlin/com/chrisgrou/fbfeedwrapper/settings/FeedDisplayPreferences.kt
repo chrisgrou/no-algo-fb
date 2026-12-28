@@ -1,55 +1,71 @@
 package com.chrisgrou.fbfeedwrapper.settings
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.webkit.JavascriptInterface
+import com.chrisgrou.fbfeedwrapper.dress.FeedView
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 private const val PREFS_NAME = "feed_display"
 private const val KEY_FILTERING_ENABLED = "filtering_enabled"
-private const val KEY_HIDE_REACTIONS = "hide_reactions"
-private const val KEY_HIDE_SUGGESTED = "hide_suggested"
-private const val KEY_HIDE_PEOPLE_YOU_MAY_KNOW = "hide_people_you_may_know"
-private const val KEY_HIDE_CREATORS = "hide_creators"
+private const val KEY_FILTER_LATEST = "filter_latest"
 private const val KEY_SHOW_SCROLL_TOP = "show_scroll_top_button"
 private const val KEY_BUTTON_SIZE = "floating_button_size"
 const val MIN_BUTTON_SIZE = 44
 const val MAX_BUTTON_SIZE = 88
 const val DEFAULT_BUTTON_SIZE = 52
 
+// Where builds up to 181 kept the last two of [Hideable], as one switch each.
+private const val OLD_DRESS_PREFS = "dress"
+private const val OLD_KEY_HIDE_TOP = "hide_top"
+
 /**
- * User-facing display toggles under Settings → Βελτιώσεις, read by feed_display.js and
- * scroll_to_top.js: whether to hide the reaction-count pill under each post/comment ("👍 2"), whether to hide Facebook's own "Suggested for you"
- * group-suggestion cards in the feed, whether the floating return-to-top button
- * shows, and how big it is without the app's own look. The first two are off by
- * default — they hide real Facebook UI the user may still want, unlike Feature 1's
- * group/page filtering, which starts from an explicit allow-list. The floating
- * button defaults on, since it's purely additive UI of our own rather than
- * something hidden from Facebook's page.
+ * What of Facebook's page can be left out, separately in each view of the bar.
+ *
+ * [views] are the ones it exists in: Facebook's "Feeds" has neither stories nor the field
+ * for a new post.
+ */
+enum class Hideable(
+    val key: String,
+    val title: String,
+    val detail: String,
+    val views: List<FeedView> = FeedView.entries,
+) {
+    Reactions("hide_reactions", "Reactions", "Ο αριθμός κάτω από ποστ και σχόλια"),
+    Suggested("hide_suggested", "Suggested for you", "Προτεινόμενες ομάδες και σελίδες"),
+    People("hide_people_you_may_know", "People you may know", "Προτεινόμενοι φίλοι"),
+    Creators("hide_creators", "Discover more creators", "Προτεινόμενοι δημιουργοί"),
+    Stories("hide_stories", "Stories", "Η σειρά στην κορυφή", listOf(FeedView.Mine, FeedView.All)),
+    Composer("hide_composer", "Νέα δημοσίευση", "Το «What's on your mind»", listOf(FeedView.Mine, FeedView.All)),
+}
+
+/**
+ * Which view of the feed is on, and what each of them shows (Settings → Βελτιώσεις). The
+ * page's scripts only ever ask about the view that is on, and are asked to look again when
+ * it changes.
  */
 class FeedDisplayPreferences(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    // Feature 1's own on/off switch, separate from the allow-list itself: turning this
-    // off shows every post regardless of what's in the list, without having to clear
-    // it (an empty list already meant "show everything" — this just makes that a
-    // reachable state without losing whatever's been built up).
-    private val _filteringEnabled = MutableStateFlow(prefs.getBoolean(KEY_FILTERING_ENABLED, true))
-    val filteringEnabled: StateFlow<Boolean> = _filteringEnabled.asStateFlow()
+    /** Of the two that are Facebook's home page, the one last chosen: where the app starts,
+     *  and where back leads from [FeedView.Latest]. */
+    val homeView: FeedView
+        get() = if (prefs.getBoolean(KEY_FILTERING_ENABLED, true)) FeedView.Mine else FeedView.All
 
-    private val _hideReactions = MutableStateFlow(prefs.getBoolean(KEY_HIDE_REACTIONS, false))
-    val hideReactions: StateFlow<Boolean> = _hideReactions.asStateFlow()
+    private val _view = MutableStateFlow(homeView)
+    val view: StateFlow<FeedView> = _view.asStateFlow()
 
-    private val _hideSuggested = MutableStateFlow(prefs.getBoolean(KEY_HIDE_SUGGESTED, false))
-    val hideSuggested: StateFlow<Boolean> = _hideSuggested.asStateFlow()
+    /** Whether [FeedView.Latest] is only my sources too, or all that I follow. */
+    private val _filterLatest = MutableStateFlow(prefs.getBoolean(KEY_FILTER_LATEST, true))
+    val filterLatest: StateFlow<Boolean> = _filterLatest.asStateFlow()
 
-    private val _hidePeopleYouMayKnow = MutableStateFlow(prefs.getBoolean(KEY_HIDE_PEOPLE_YOU_MAY_KNOW, false))
-    val hidePeopleYouMayKnow: StateFlow<Boolean> = _hidePeopleYouMayKnow.asStateFlow()
-
-    private val _hideCreators = MutableStateFlow(prefs.getBoolean(KEY_HIDE_CREATORS, false))
-    val hideCreators: StateFlow<Boolean> = _hideCreators.asStateFlow()
+    private val _hidden = MutableStateFlow(
+        loadHidden(context.getSharedPreferences(OLD_DRESS_PREFS, Context.MODE_PRIVATE)),
+    )
+    val hidden: StateFlow<Map<Hideable, Set<FeedView>>> = _hidden.asStateFlow()
 
     private val _showScrollTopButton = MutableStateFlow(prefs.getBoolean(KEY_SHOW_SCROLL_TOP, true))
     val showScrollTopButton: StateFlow<Boolean> = _showScrollTopButton.asStateFlow()
@@ -57,30 +73,40 @@ class FeedDisplayPreferences(context: Context) {
     private val _buttonSize = MutableStateFlow(prefs.getInt(KEY_BUTTON_SIZE, DEFAULT_BUTTON_SIZE))
     val buttonSize: StateFlow<Int> = _buttonSize.asStateFlow()
 
-    fun setFilteringEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_FILTERING_ENABLED, enabled).apply()
-        _filteringEnabled.value = enabled
+    // Not chosen per view yet: as the single switch had it, which was for the filtered home
+    // page with the last two, and for everywhere with the rest.
+    private fun loadHidden(oldDress: SharedPreferences) = Hideable.entries.associateWith { what ->
+        val saved = prefs.getStringSet(viewsKey(what), null)
+        when {
+            saved != null -> what.views.filter { it.name in saved }.toSet()
+            what == Hideable.Stories || what == Hideable.Composer ->
+                if (oldDress.getBoolean(what.key, oldDress.getBoolean(OLD_KEY_HIDE_TOP, true))) setOf(FeedView.Mine) else emptySet()
+            prefs.getBoolean(what.key, false) -> what.views.toSet()
+            else -> emptySet()
+        }
     }
 
-    fun setHideReactions(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_HIDE_REACTIONS, enabled).apply()
-        _hideReactions.value = enabled
+    private fun viewsKey(what: Hideable) = what.key + "_in"
+
+    fun setView(view: FeedView) {
+        if (view != FeedView.Latest) {
+            prefs.edit().putBoolean(KEY_FILTERING_ENABLED, view == FeedView.Mine).apply()
+        }
+        _view.value = view
     }
 
-    fun setHideSuggested(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_HIDE_SUGGESTED, enabled).apply()
-        _hideSuggested.value = enabled
+    fun setFilterLatest(filter: Boolean) {
+        prefs.edit().putBoolean(KEY_FILTER_LATEST, filter).apply()
+        _filterLatest.value = filter
     }
 
-    fun setHidePeopleYouMayKnow(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_HIDE_PEOPLE_YOU_MAY_KNOW, enabled).apply()
-        _hidePeopleYouMayKnow.value = enabled
+    fun setHidden(what: Hideable, view: FeedView, hide: Boolean) {
+        val views = _hidden.value.getValue(what).let { if (hide) it + view else it - view }
+        prefs.edit().putStringSet(viewsKey(what), views.map { it.name }.toSet()).apply()
+        _hidden.value = _hidden.value + (what to views)
     }
 
-    fun setHideCreators(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_HIDE_CREATORS, enabled).apply()
-        _hideCreators.value = enabled
-    }
+    fun hides(what: Hideable): Boolean = _view.value in _hidden.value.getValue(what)
 
     fun setShowScrollTopButton(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SHOW_SCROLL_TOP, enabled).apply()
@@ -94,23 +120,27 @@ class FeedDisplayPreferences(context: Context) {
     }
 
     @JavascriptInterface
-    fun getFilteringEnabled(): Boolean = prefs.getBoolean(KEY_FILTERING_ENABLED, true)
+    fun getFilteringEnabled(): Boolean = when (_view.value) {
+        FeedView.Mine -> true
+        FeedView.Latest -> _filterLatest.value
+        FeedView.All -> false
+    }
 
     @JavascriptInterface
-    fun getHideReactions(): Boolean = prefs.getBoolean(KEY_HIDE_REACTIONS, false)
+    fun getHideReactions(): Boolean = hides(Hideable.Reactions)
 
     @JavascriptInterface
-    fun getHideSuggested(): Boolean = prefs.getBoolean(KEY_HIDE_SUGGESTED, false)
+    fun getHideSuggested(): Boolean = hides(Hideable.Suggested)
 
     @JavascriptInterface
-    fun getHidePeopleYouMayKnow(): Boolean = prefs.getBoolean(KEY_HIDE_PEOPLE_YOU_MAY_KNOW, false)
+    fun getHidePeopleYouMayKnow(): Boolean = hides(Hideable.People)
 
     @JavascriptInterface
-    fun getHideCreators(): Boolean = prefs.getBoolean(KEY_HIDE_CREATORS, false)
+    fun getHideCreators(): Boolean = hides(Hideable.Creators)
 
     @JavascriptInterface
-    fun getShowScrollTopButton(): Boolean = prefs.getBoolean(KEY_SHOW_SCROLL_TOP, true)
+    fun getShowScrollTopButton(): Boolean = _showScrollTopButton.value
 
     @JavascriptInterface
-    fun getButtonSize(): Int = prefs.getInt(KEY_BUTTON_SIZE, DEFAULT_BUTTON_SIZE)
+    fun getButtonSize(): Int = _buttonSize.value
 }

@@ -22,8 +22,11 @@ import com.chrisgrou.fbfeedwrapper.dress.showIcon
 import com.chrisgrou.fbfeedwrapper.page.PageBar
 import com.chrisgrou.fbfeedwrapper.page.PopupFrame
 import com.chrisgrou.fbfeedwrapper.page.SearchBar
+import com.chrisgrou.fbfeedwrapper.settings.AllowedSourcesScreen
+import com.chrisgrou.fbfeedwrapper.settings.DebugToggles
 import com.chrisgrou.fbfeedwrapper.settings.EnhancementsScreen
 import com.chrisgrou.fbfeedwrapper.settings.FeedDisplayPreferences
+import com.chrisgrou.fbfeedwrapper.settings.Hideable
 import com.chrisgrou.fbfeedwrapper.settings.SettingsScreen
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -82,10 +85,14 @@ class ScreenshotTest {
 
     @Test fun appearance() = shoot("appearance", true, Accent.Blue) { AppearanceScreen({}, DressPreferences(app)) }
 
-    @Test fun settings() = shoot("settings", true, Accent.Blue) { SettingsScreen({}, {}, {}, {}) }
+    @Test fun settings() = shoot("settings", true, Accent.Blue) { SettingsScreen({}, {}, {}, DebugToggles(app)) }
 
     @Test fun enhancements() = shoot("enhancements", true, Accent.Blue) {
-        EnhancementsScreen({}, {}, {}, FeedDisplayPreferences(app), DressPreferences(app))
+        EnhancementsScreen({}, {}, {}, FeedDisplayPreferences(app), DressPreferences(app), DebugToggles(app))
+    }
+
+    @Test fun sources() = shoot("sources", true, Accent.Blue) {
+        AllowedSourcesScreen({}, {}, FeedDisplayPreferences(app), dressed = true)
     }
 
     @Test
@@ -102,6 +109,34 @@ class ScreenshotTest {
         bridge.report("""{"feed":true,"feeds":true,"dark":true,"unread":null}""")
         assertEquals(4, bridge.state.value.unread)
         assertEquals(true, bridge.state.value.feeds)
+    }
+
+    /** What each view hides, starting from the switches of builds up to 181. */
+    @Test
+    fun hidingByView() {
+        app.getSharedPreferences("feed_display", 0).edit()
+            .putBoolean("hide_people_you_may_know", true).putBoolean("filtering_enabled", true).commit()
+        app.getSharedPreferences("dress", 0).edit().putBoolean("hide_composer", false).commit()
+        val prefs = FeedDisplayPreferences(app)
+        assertEquals(FeedView.entries.toSet(), prefs.hidden.value[Hideable.People])
+        assertEquals(emptySet<FeedView>(), prefs.hidden.value[Hideable.Suggested])
+        assertEquals(setOf(FeedView.Mine), prefs.hidden.value[Hideable.Stories])
+        assertEquals(emptySet<FeedView>(), prefs.hidden.value[Hideable.Composer])
+
+        fun seen(view: FeedView) = prefs.apply { setView(view) }
+            .run { listOf(getFilteringEnabled(), getHidePeopleYouMayKnow(), hides(Hideable.Stories)) }
+        prefs.setHidden(Hideable.People, FeedView.All, false)
+        assertEquals(listOf(true, true, true), seen(FeedView.Mine))
+        assertEquals(listOf(true, true, false), seen(FeedView.Latest))
+        assertEquals(listOf(false, false, false), seen(FeedView.All))
+        prefs.setFilterLatest(false)
+        assertEquals(listOf(false, true, false), seen(FeedView.Latest))
+
+        // The order of time is not where the app starts, and back from it is where one was.
+        val again = FeedDisplayPreferences(app)
+        assertEquals(FeedView.All, again.view.value)
+        assertEquals(setOf(FeedView.Mine, FeedView.Latest), again.hidden.value[Hideable.People])
+        assertEquals(false, again.filterLatest.value)
     }
 
     @Test

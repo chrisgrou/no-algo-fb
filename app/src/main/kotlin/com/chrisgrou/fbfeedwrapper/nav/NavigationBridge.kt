@@ -5,13 +5,8 @@ import android.os.Looper
 import android.webkit.JavascriptInterface
 
 /**
- * Bridges the in-page nav-bar overlay (nav_override.js) back to Compose navigation.
- *
- * Settings is also still reachable as a floating icon on the base feed (see
- * FeedActivity) — this is a second entry point, anchored over Facebook's own
- * always-present tab bar (its Marketplace tab), which survives navigating away from
- * and back to the feed without depending on the floating icon's own visibility
- * heuristics.
+ * Leads from the tile in Facebook's menu (bookmarks_nav.js) to the app's settings: the only
+ * way there while the app's look, and with it the bar, is switched off.
  */
 class NavigationBridge(
     private val onOpenSettings: () -> Unit,

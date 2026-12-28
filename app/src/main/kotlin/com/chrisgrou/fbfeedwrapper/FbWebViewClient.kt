@@ -15,10 +15,7 @@ private val INJECTED_ASSETS = listOf(
     "resume_guard.js",
     "feed_filter.js",
     "post_history.js",
-    "scroll_position.js",
     "nav_bar_watchdog.js",
-    "tab_visibility.js",
-    "nav_override.js",
     "feed_display.js",
     "scroll_to_top.js",
     "bookmarks_nav.js",
@@ -30,14 +27,10 @@ private val INJECTED_ASSETS = listOf(
 val PAGE_ASSETS = listOf("feed_page.js", "feed_display.js", "image_save.js", "dress.js")
 
 /**
- * Injects the resume-guard, feed-filtering (Feature 1), post-history, scroll-position
- * (Feature 2), nav-bar watchdog, tab-visibility, nav-bar override, feed-display,
- * scroll-to-top, bookmarks-nav and dressing scripts after every page load, keeps
+ * Injects the resume-guard, feed-filtering (Feature 1), post-history, nav-bar watchdog,
+ * feed-display, scroll-to-top, bookmarks-nav and dressing scripts after every page load, keeps
  * facebook.com navigation inside the WebView, and routes everything else — an article
  * link, a YouTube video, a shared website — out to the user's own browser/app instead.
- * tab_visibility.js
- * runs before nav_override.js so the freed-slot attribute it sets is already on the
- * DOM by the time nav_override.js's first sync() runs.
  */
 class FbWebViewClient(
     private val onHistoryChanged: (WebView) -> Unit = {},

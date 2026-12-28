@@ -23,8 +23,8 @@
 // What this file does NOT fix: the feed's own virtualized scroller discards far-off
 // rendered content while frozen regardless of any of the above, so a long-enough
 // backgrounding can still lose the visible scroll position even though none of 1-3
-// happened. scroll_position.js tried actively re-scrolling back to it on resume and
-// abandoned that (see its own comment) — reconstructing that much content visibly
+// happened. Actively re-scrolling back to it on resume was tried and
+// abandoned — reconstructing that much content visibly
 // takes many real seconds no matter how it's paced, which read as worse than just
 // leaving the browser's natural post-resume position alone.
 (function () {
@@ -40,12 +40,11 @@
     if (log.length > LOG_CAP) log.shift();
   }
 
-  // Shared with scroll_position.js so a resume shows its scroll bookkeeping inline
-  // with the events that triggered it, in one ordered timeline.
+  // For the app too, in one ordered timeline.
   window.__ffwLog = record;
 
-  // Read fresh on every event rather than captured once, so flipping the Debug kill
-  // switch takes effect without a reload — and so the log keeps recording either way.
+  // Read fresh on every event rather than captured once, so flipping the switch in
+  // Settings takes effect without a reload — and so the log keeps recording either way.
   function enabled() {
     try {
       return !window.NativeFlags || window.NativeFlags.getResumeGuardEnabled() !== false;

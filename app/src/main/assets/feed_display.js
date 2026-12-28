@@ -186,7 +186,7 @@
     }, 80);
   });
   // attributeFilter: ['aria-label'], not attributes:true broadly — an earlier version
-  // of a different script (nav_override.js) watched every attribute and measurably
+  // of a different script watched every attribute and measurably
   // slowed the cold-launch feed render. But childList alone missed real cases here:
   // the reaction pill's aria-label ("N reactions") isn't always present on the node
   // when it's first inserted — Facebook sets it slightly later, an attribute-only

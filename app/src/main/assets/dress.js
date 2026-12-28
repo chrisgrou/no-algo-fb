@@ -143,7 +143,7 @@
     if (el.textContent) return;
     el.textContent =
       'html[data-ffw-bar="mine"] [' + ROW + '="bar"],html[data-ffw-bar="page"] [' + ROW + '="bar"],' +
-      'html[data-ffw-mine] [' + ROW + '="top"]{display:none!important}';
+      'html[data-ffw-top] [' + ROW + '="top"]{display:none!important}';
   }
 
   function paint(colors) {
@@ -186,7 +186,7 @@
     }
     if (tabsAt < 0) return;
     // nav_bar_watchdog.js forces this row visible, which would win over our rule.
-    if (colors.on) rows[tabsAt].style.removeProperty('display');
+    if (colors.on && (colors.mine || !colors.bar)) rows[tabsAt].style.removeProperty('display');
     mark(rows[tabsAt], 'bar');
     var logo = rows[tabsAt - 1];
     if (logo && logo.querySelector('[role="button"]') && !logo.querySelector('[data-tracking-duration-id]')) mark(logo, 'bar');
@@ -252,7 +252,6 @@
     if (root.getAttribute('data-ffw-bar') === value) return;
     if (value) root.setAttribute('data-ffw-bar', value);
     else root.removeAttribute('data-ffw-bar');
-    if (window.__ffwRefreshTabs) window.__ffwRefreshTabs();
   }
 
   // Never on top since the page loaded: this isn't the page this was written for, and
@@ -274,12 +273,12 @@
     onFeed = isFeedPage();
     var chronological = colors && onFeed ? chronologicalScroller() : null;
     var scroller = chronological || (colors && onFeed ? feedScroller() : null);
-    if (scroller && colors.mine) {
+    if (scroller && (colors.mine || colors.hideStories || colors.hideComposer)) {
       rowRules();
       markRows(scroller, colors);
-      root.setAttribute('data-ffw-mine', '1');
+      root.setAttribute('data-ffw-top', '1');
     } else {
-      root.removeAttribute('data-ffw-mine');
+      root.removeAttribute('data-ffw-top');
     }
     if (!colors || !colors.on) {
       undress();
@@ -325,7 +324,7 @@
       dress();
     } catch (e) {
       // Half a dress is worse than none.
-      try { root.removeAttribute('data-ffw-mine'); undress(); window.__ffwFeedShown = null; report({ feed: false, dark: true, unread: 0 }); } catch (e2) { /* nothing left to do */ }
+      try { root.removeAttribute('data-ffw-top'); undress(); window.__ffwFeedShown = null; report({ feed: false, dark: true, unread: 0 }); } catch (e2) { /* nothing left to do */ }
     }
   }
 

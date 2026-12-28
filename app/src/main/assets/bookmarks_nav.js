@@ -3,7 +3,7 @@
 // top tab bar at all. Only active on https://www.facebook.com/bookmarks/
 // (document.title === "Menu").
 //
-// Same overlay philosophy as nav_override.js: never inserts into Facebook's own
+// Never inserts into Facebook's own
 // [role="list"] grid — an earlier top-bar feature learned the hard way that mutating
 // a React-owned tree can make a whole subtree vanish on the next re-render. Instead
 // this paints an independent tile of our own, positioned to visually sit in the next
@@ -110,8 +110,7 @@
   // consuming CSS custom properties this dump's inline <style> didn't carry (the rule
   // lives in an external stylesheet). Reading getComputedStyle's resolved pixel
   // values off a live neighboring tile — including its ::before, not just the element
-  // itself — gets the real rendered color regardless of how it's implemented, the
-  // same reasoning nav_override.js's backgroundBehind() already relies on. No border
+  // itself — gets the real rendered color regardless of how it's implemented. No border
   // is drawn at all: native tiles' own border is barely visible (~5% white), and a
   // hardcoded fallback for it was what made this tile visibly outlined next to ones
   // that aren't.

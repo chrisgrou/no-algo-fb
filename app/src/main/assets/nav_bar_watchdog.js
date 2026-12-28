@@ -10,7 +10,7 @@
 // stuck state with a single, safe style write (an inline `display` override, `!important`
 // so it beats the stuck class) — never a structural DOM edit (no removeChild/replaceWith/
 // textContent), which is what actually broke Facebook's own React tree when an earlier
-// version of this feature (nav_override.js) tried to relabel the tab bar directly.
+// version of this feature tried to relabel the tab bar directly.
 (function () {
   if (window.__ffwNavWatchdogInstalled) return;
   window.__ffwNavWatchdogInstalled = true;

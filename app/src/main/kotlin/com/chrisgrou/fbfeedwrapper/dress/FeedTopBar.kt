@@ -46,15 +46,15 @@ val BarHeight = 58.dp
 private val Slack = 12.dp
 
 /** What the bar chooses between: two places and a way of looking. */
-enum class FeedView {
+enum class FeedView(val icon: ImageVector, val label: String) {
     /** The home page, only my sources. */
-    Mine,
+    Mine(Icons.Filled.Star, "Οι πηγές μου"),
 
-    /** Facebook's "Feeds", in order of time, only my sources. */
-    Latest,
+    /** Facebook's "Feeds", in order of time. */
+    Latest(Icons.Filled.Schedule, "Με σειρά χρόνου"),
 
-    /** Everything, with Facebook's own bars. */
-    All,
+    /** The home page with everything, and Facebook's own bars. */
+    All(Icons.Filled.Facebook, "Όλο το Facebook"),
 }
 
 /** The app's bar, over the page's top. The page is Facebook's all the while. */
@@ -100,9 +100,7 @@ fun FeedTopBar(
 @Composable
 private fun ViewSwitch(view: FeedView, onView: (FeedView) -> Unit) {
     Row(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.background).padding(3.dp).selectableGroup()) {
-        ViewOption(Icons.Filled.Star, "Οι πηγές μου", view == FeedView.Mine) { onView(FeedView.Mine) }
-        ViewOption(Icons.Filled.Schedule, "Οι πηγές μου με σειρά χρόνου", view == FeedView.Latest) { onView(FeedView.Latest) }
-        ViewOption(Icons.Filled.Facebook, "Όλο το Facebook", view == FeedView.All) { onView(FeedView.All) }
+        FeedView.entries.forEach { ViewOption(it.icon, it.label, it == view) { onView(it) } }
     }
 }
 

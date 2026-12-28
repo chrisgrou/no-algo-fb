@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.chrisgrou.fbfeedwrapper.dress.FeedView
 import kotlinx.coroutines.launch
 
 /**
@@ -72,7 +73,7 @@ import kotlinx.coroutines.launch
  * matches the post's source name, which for a friend's post that isn't shared through a
  * group is that friend's own name — so adding a person's name works exactly the same way.
  *
- * Layout: the on/off switch with a one-line status first, then the two ways of adding
+ * Layout: where the list applies with a one-line status first, then the two ways of adding
  * (import from Facebook, or type a name), then the list — searchable once it is long,
  * with a delete that can be undone, since one stray tap on a trash icon shouldn't cost
  * the user an entry they may have to scan or type in again.
@@ -83,10 +84,14 @@ fun AllowedSourcesScreen(
     onBack: () -> Unit,
     onOpenSync: () -> Unit,
     displayPreferences: FeedDisplayPreferences,
+    dressed: Boolean,
     settingsViewModel: SettingsViewModel = viewModel(),
 ) {
     val allowedPages by settingsViewModel.allowedPages.collectAsState()
-    val filteringEnabled by displayPreferences.filteringEnabled.collectAsState()
+    val view by displayPreferences.view.collectAsState()
+    val filterLatest by displayPreferences.filterLatest.collectAsState()
+    // With the bar, where to go decides it. Without, the switch here does.
+    val filteringEnabled = dressed || view != FeedView.All
     var newName by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var editingName by remember { mutableStateOf<String?>(null) }
@@ -198,20 +203,46 @@ fun AllowedSourcesScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Φιλτράρισμα feed", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                if (filteringEnabled) {
-                                    "Φαίνονται μόνο ποστ από ${allowedPages.size} πηγές"
-                                } else {
-                                    "Ανενεργό — φαίνονται όλα τα ποστ"
+                                when {
+                                    dressed && filterLatest -> "Στο ★ και στη σειρά χρόνου"
+                                    dressed -> "Μόνο στο ★"
+                                    else -> "Φιλτράρισμα feed"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                when {
+                                    !filteringEnabled -> "Ανενεργό — φαίνονται όλα τα ποστ"
+                                    allowedPages.isEmpty() -> "Η λίστα είναι άδεια, φαίνονται όλα τα ποστ"
+                                    else -> "Φαίνονται μόνο ποστ από ${allowedPages.size} πηγές"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
-                        Switch(
-                            checked = filteringEnabled,
-                            onCheckedChange = displayPreferences::setFilteringEnabled,
-                        )
+                        if (!dressed) {
+                            Switch(
+                                checked = filteringEnabled,
+                                onCheckedChange = { displayPreferences.setView(if (it) FeedView.Mine else FeedView.All) },
+                            )
+                        }
+                    }
+                    if (dressed) {
+                        Row(
+                            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(FeedView.Latest.icon, contentDescription = null)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Και στη σειρά χρόνου")
+                                Text(
+                                    if (filterLatest) "Μόνο οι πηγές σου" else "Ό,τι ακολουθείς, χωρίς φίλτρο",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            Switch(checked = filterLatest, onCheckedChange = displayPreferences::setFilterLatest)
+                        }
                     }
                 }
             }

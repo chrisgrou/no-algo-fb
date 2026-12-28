@@ -92,18 +92,6 @@
     return window.__ffwIsFeedPage();
   }
 
-  // Temporary kill switch (Settings → toggles) for isolating whether this guard has
-  // anything to do with a separate, still-unsolved bug (Facebook's own top tab bar
-  // not reappearing on scroll-up) — see DebugToggles. Defaults to on (the fix stays
-  // active) if the bridge isn't reachable for any reason.
-  function feedScopeGuardEnabled() {
-    try {
-      return !window.NativeFlags || window.NativeFlags.getFeedScopeEnabled() !== false;
-    } catch (e) {
-      return true;
-    }
-  }
-
   function getAllowed() {
     try {
       return new Set(JSON.parse(window.NativeFilter.getAllowedAuthorsJson()));
@@ -298,7 +286,7 @@
   // decide; the rest already carry their mark from a previous pass and are skipped
   // outright, without even reading their source name.
   function applyFilter(force) {
-    if (feedScopeGuardEnabled() && !isFeedPage()) return;
+    if (!isFeedPage()) return;
     var posts = document.querySelectorAll(POST_SELECTOR);
     var considered = 0;
     var resolved = 0;
@@ -355,9 +343,6 @@
     console.log('[ffw] posts:', considered, '| sources:', resolved, '| hidden:', hiddenCount,
       '| verified:', verifiedHidden, '| unresolved-visible:', unresolvedVisible,
       '| gaps collapsed:', gapsCollapsed);
-    window.NativeFilter && window.NativeFilter.reportStats &&
-      window.NativeFilter.reportStats(
-        considered, resolved, hiddenCount, verifiedHidden, unresolvedVisible, gapsCollapsed);
     scheduleLoadMore();
   }
 
@@ -586,7 +571,7 @@
 
   function maybeLoadMore() {
     loadMoreTimer = null;
-    if (!filteringEnabled() || allowed.size === 0 || (feedScopeGuardEnabled() && !isFeedPage())) {
+    if (!filteringEnabled() || allowed.size === 0 || !isFeedPage()) {
       askEarly(false);
       showLoading(false);
       return;
@@ -698,7 +683,7 @@
   // and, for real, collapses these posts' now-empty wrappers; that part doesn't need
   // to be instant, only the hide does.
   function quickHideNewPosts(mutations) {
-    if (feedScopeGuardEnabled() && !isFeedPage()) return;
+    if (!isFeedPage()) return;
     for (var m = 0; m < mutations.length; m++) {
       var added = mutations[m].addedNodes;
       for (var a = 0; a < added.length; a++) {
