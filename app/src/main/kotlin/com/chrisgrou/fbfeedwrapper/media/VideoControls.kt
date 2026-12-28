@@ -266,7 +266,7 @@ fun VideoControls(
                             )
                             if (onOpenElsewhere != null) {
                                 DropdownMenuItem(
-                                    text = { Text("Άνοιγμα με άλλο player") },
+                                    text = { Text("Άνοιγμα με…") },
                                     onClick = {
                                         menu = false
                                         player.pause()
