@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,8 +72,9 @@ enum class PageKind { Notifications, Search }
  * A page of Facebook's beside the feed, opened by the user and closed for good on the way
  * back. In a WebView of its own, so that the feed stays where it was.
  *
- * The notifications hang from the bar, over the feed. What is opened from them takes the
- * whole screen, and the way back leads to them again.
+ * The notifications hang from the bar, over the feed. What is opened from them, or from
+ * what a search found, looks as it does when opened from the feed: the whole screen, with
+ * nothing on it but Facebook's page. The way back leads to the list again.
  */
 @Composable
 fun PageScreen(
@@ -86,21 +88,31 @@ fun PageScreen(
 ) {
     val context = LocalContext.current
     var webView by remember { mutableStateOf<WebView?>(null) }
-    // Both change as the page in the WebView does.
+    val dress = remember { DressBridge(dressPreferences, displayPreferences, bar = false) }
+    // Where the list is among the pages gone through, from which on something of it is open.
+    var listAt by remember { mutableIntStateOf(0) }
+    var listComing by remember { mutableStateOf(false) }
     var deeper by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(false) }
 
     fun open(url: String) {
         val view = webView ?: createPage(
             context,
-            DressBridge(dressPreferences, displayPreferences, bar = false),
+            dress,
             displayPreferences,
             MediaBridge(onSaveImage, onSaveImageDataUrl, onImageResolveFailed),
             onMoved = {
-                deeper = it.canGoBack()
+                val at = it.copyBackForwardList().currentIndex
+                if (listComing) {
+                    listComing = false
+                    listAt = at
+                }
+                deeper = at > listAt
+                dress.list = !deeper
                 shown = true
             },
         ).also { webView = it }
+        listComing = true
         view.loadUrl(url)
     }
 
@@ -129,17 +141,22 @@ fun PageScreen(
 
     when (kind) {
         PageKind.Notifications -> PopupFrame(whole = deeper, onClose = onClose) {
-            PageBar(onBack = if (deeper) ({ back() }) else null, onClose = onClose) {
-                Text("Ειδοποιήσεις", style = MaterialTheme.typography.titleMedium)
+            if (!deeper) {
+                PageBar(onBack = null, onClose = onClose) {
+                    Text("Ειδοποιήσεις", style = MaterialTheme.typography.titleMedium)
+                }
             }
             page()
         }
         PageKind.Search -> Column(Modifier.fillMaxSize()) {
-            SearchBar(
-                onBack = { back() },
-                onClose = onClose,
-                onSearch = { open(SEARCH_URL_PREFIX + Uri.encode(it)) },
-            )
+            // Kept while out of sight, for the words in it.
+            Box(if (deeper) Modifier.height(0.dp).clipToBounds() else Modifier) {
+                SearchBar(
+                    onBack = { back() },
+                    onClose = onClose,
+                    onSearch = { open(SEARCH_URL_PREFIX + Uri.encode(it)) },
+                )
+            }
             page()
         }
     }

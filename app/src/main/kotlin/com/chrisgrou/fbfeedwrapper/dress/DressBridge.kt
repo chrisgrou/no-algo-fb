@@ -28,6 +28,11 @@ class DressBridge(
     private val displayPreferences: FeedDisplayPreferences,
     private val bar: Boolean,
 ) {
+    /** Beside the feed only: a list with the app's bar over it, so without Facebook's. Read
+     *  from the page's own thread. */
+    @Volatile
+    var list = true
+
     private val _state = MutableStateFlow(DressState(dark = preferences.dark.value))
     val state: StateFlow<DressState> = _state.asStateFlow()
 
@@ -38,6 +43,7 @@ class DressBridge(
         return JSONObject()
             .put("on", preferences.on.value)
             .put("bar", bar)
+            .put("list", list)
             .put("mine", displayPreferences.filteringEnabled.value)
             .put("hideStories", preferences.hideStories.value)
             .put("hideComposer", preferences.hideComposer.value)

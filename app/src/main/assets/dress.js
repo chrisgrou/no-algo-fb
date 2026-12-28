@@ -268,7 +268,7 @@
     }
     paint(colors);
     if (!colors.bar) {
-      var page = feedScroller();
+      var page = colors.list ? feedScroller() : null;
       if (page) {
         rowRules();
         markRows(page, colors);
@@ -309,7 +309,7 @@
   // turned into another one, and twice a second below.
   function onMutation() {
     var colors = look();
-    var settled = colors && colors.on && root.hasAttribute('data-ffw-bar') && isFeedPage() === onFeed;
+    var settled = colors && colors.on && colors.bar && root.hasAttribute('data-ffw-bar') && isFeedPage() === onFeed;
     if (!settled) { safely(); return; }
     try { paint(colors); } catch (e) { safely(); }
   }
