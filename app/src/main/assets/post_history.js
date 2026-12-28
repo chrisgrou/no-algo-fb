@@ -18,7 +18,7 @@
   // file's comment for why neither signal alone is reliable. A post's own permalink
   // page shouldn't be captured as "the post the user was looking at in the feed".
   function isFeedPage() {
-    return document.title === 'Facebook' && (location.pathname === '/' || location.pathname === '');
+    return window.__ffwIsFeedPage();
   }
 
   function normalizeName(text) {

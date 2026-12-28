@@ -26,7 +26,7 @@
   // the path; pathname alone misses the "Replies" screen, which keeps the path "/"
   // but changes the title. Only requiring both to agree correctly excludes either.
   function isFeedPage() {
-    return document.title === 'Facebook' && (location.pathname === '/' || location.pathname === '');
+    return window.__ffwIsFeedPage();
   }
 
   // Opening a post (or its comments) from the feed can keep the same title and path

@@ -89,7 +89,7 @@
   // for others), so only requiring both signals to agree correctly excludes every
   // screen seen doing either kind of transition.
   function isFeedPage() {
-    return document.title === 'Facebook' && (location.pathname === '/' || location.pathname === '');
+    return window.__ffwIsFeedPage();
   }
 
   // Temporary kill switch (Settings → toggles) for isolating whether this guard has
@@ -369,6 +369,11 @@
   var MAX_LOAD_MORE_ATTEMPTS = 5;
   var MAX_BATCHES = 10;
   var RETRY_MS = 1500;
+  // Screens of posts to keep ready below the one being read. Further away than NEAR the
+  // page is nudged only once for each touch or batch: Facebook may not care yet, and
+  // someone may be reading.
+  var AHEAD = 3;
+  var NEAR = 1;
   var SETTLE_MS = 250;
 
   function visibleContentBottom() {
@@ -456,7 +461,7 @@
     }
     lastPostCount = count;
     var left = visibleContentBottom() - window.innerHeight;
-    if (left > window.innerHeight) {
+    if (left > AHEAD * window.innerHeight || (left > NEAR * window.innerHeight && loadMoreAttempts > 0)) {
       showLoading(null);
       return;
     }

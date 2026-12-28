@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 private const val PREFS_NAME = "feed_display"
 private const val KEY_FILTERING_ENABLED = "filtering_enabled"
+private const val KEY_CHRONOLOGICAL = "chronological"
 private const val KEY_HIDE_REACTIONS = "hide_reactions"
 private const val KEY_HIDE_SUGGESTED = "hide_suggested"
 private const val KEY_HIDE_PEOPLE_YOU_MAY_KNOW = "hide_people_you_may_know"
@@ -41,6 +42,10 @@ class FeedDisplayPreferences(context: Context) {
     private val _filteringEnabled = MutableStateFlow(prefs.getBoolean(KEY_FILTERING_ENABLED, true))
     val filteringEnabled: StateFlow<Boolean> = _filteringEnabled.asStateFlow()
 
+    /** Whether ★ reads Facebook's chronological feed instead of the usual one. */
+    private val _chronological = MutableStateFlow(prefs.getBoolean(KEY_CHRONOLOGICAL, false))
+    val chronological: StateFlow<Boolean> = _chronological.asStateFlow()
+
     private val _hideReactions = MutableStateFlow(prefs.getBoolean(KEY_HIDE_REACTIONS, false))
     val hideReactions: StateFlow<Boolean> = _hideReactions.asStateFlow()
 
@@ -65,6 +70,11 @@ class FeedDisplayPreferences(context: Context) {
     fun setFilteringEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_FILTERING_ENABLED, enabled).apply()
         _filteringEnabled.value = enabled
+    }
+
+    fun setChronological(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CHRONOLOGICAL, enabled).apply()
+        _chronological.value = enabled
     }
 
     fun setHideReactions(enabled: Boolean) {

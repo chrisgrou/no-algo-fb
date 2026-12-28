@@ -22,7 +22,7 @@
   // but changes the title. Only requiring both to agree correctly excludes either.
   // These buttons only make sense scrolling through the feed itself.
   function isFeedPage() {
-    return document.title === 'Facebook' && (location.pathname === '/' || location.pathname === '');
+    return window.__ffwIsFeedPage();
   }
 
   function scroller() {

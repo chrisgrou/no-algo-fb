@@ -83,11 +83,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.json.JSONTokener
 
 private const val FEED_URL = "https://m.facebook.com"
+
+// Only what the user follows, newest first. Known to work on the desktop site; whether the
+// mobile one has it isn't, hence the check in App().
+private const val CHRONOLOGICAL_URL = "https://m.facebook.com/?filter=all&sk=h_chr"
+private const val CHRONOLOGICAL_WAIT_S = 12
+private const val HAS_CHRONOLOGICAL_JS = "/sk=h_chr/.test(location.search) && !!document.querySelector('[data-type=\"vscroller\"] > [role=\"tablist\"], [data-ffw-dress-feed]')"
 private const val WEBVIEW_STATE_KEY = "webview_state"
 private const val REFRESH_FILTER_JS = "window.__ffwRefreshAllowed && window.__ffwRefreshAllowed();"
 private const val REFRESH_DISPLAY_JS = "window.__ffwRefreshDisplay && window.__ffwRefreshDisplay();"
@@ -362,6 +369,15 @@ private fun App(
     // that instead via WebChromeClient.onReceivedTitle.
     var isBaseFeed by remember { mutableStateOf(true) }
 
+    // Which of Facebook's two feeds this is. Facebook's own view (f) is always the usual one.
+    val mine by displayPreferences.filteringEnabled.collectAsState()
+    val chronological by displayPreferences.chronological.collectAsState()
+    var chronologicalFailed by remember { mutableStateOf(false) }
+    val home = if (mine && chronological && !chronologicalFailed) CHRONOLOGICAL_URL else FEED_URL
+    var loadedHome by remember { mutableStateOf(home) }
+    // Back must not lead from one feed to the other.
+    val forgetHistory = remember { booleanArrayOf(false) }
+
     // Built once here, for as long as this Activity lives — deliberately not inside
     // FbWebViewScreen's AndroidView factory, where it used to be. A factory lambda runs
     // again every time its AndroidView re-enters composition, so opening Settings and
@@ -374,7 +390,7 @@ private fun App(
         createFeedWebView(
             context = context,
             restoredState = restoredState,
-            startUrl = startUrl,
+            startUrl = if (startUrl == FEED_URL) home else startUrl,
             filterBridge = filterBridge,
             scrollBridge = scrollBridge,
             navBridge = navBridge,
@@ -383,7 +399,13 @@ private fun App(
             dressBridge = dressBridge,
             tabPreferences = tabPreferences,
             historyPreferences = historyPreferences,
-            onHistoryChanged = { canGoBack = it.canGoBack() },
+            onHistoryChanged = {
+                if (forgetHistory[0]) {
+                    forgetHistory[0] = false
+                    it.clearHistory()
+                }
+                canGoBack = it.canGoBack()
+            },
             onBaseFeedChanged = { isBaseFeed = it },
             onSaveImage = onSaveImage,
             onSaveImageDataUrl = onSaveImageDataUrl,
@@ -391,6 +413,28 @@ private fun App(
         )
     }
     LaunchedEffect(webView) { onWebViewCreated(webView) }
+
+    LaunchedEffect(home) {
+        if (home != loadedHome) {
+            loadedHome = home
+            forgetHistory[0] = true
+            webView.loadUrl(home)
+        }
+        if (home != CHRONOLOGICAL_URL) return@LaunchedEffect
+        // No feed there: back to the usual one, or there would be no way to the settings.
+        var found = false
+        repeat(CHRONOLOGICAL_WAIT_S) {
+            if (found) return@LaunchedEffect
+            delay(1_000)
+            webView.evaluateJavascript(HAS_CHRONOLOGICAL_JS) { if (it == "true") found = true }
+        }
+        while (webView.progress < 100) delay(1_000)
+        if (found || webView.url?.contains("sk=h_chr") != true) return@LaunchedEffect
+        Toast.makeText(context, "Το χρονολογικό feed δεν άνοιξε. Γυρίζω στο κανονικό", Toast.LENGTH_LONG).show()
+        chronologicalFailed = true
+    }
+    // Switching it on again is asking for another try.
+    LaunchedEffect(chronological) { if (!chronological) chronologicalFailed = false }
 
     // Handles a Facebook link tapped while the app was already running (singleTask
     // hands FeedActivity.onNewIntent the new intent instead of recreating anything —

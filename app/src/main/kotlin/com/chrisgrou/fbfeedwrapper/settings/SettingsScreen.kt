@@ -160,6 +160,7 @@ fun EnhancementsScreen(
     displayPreferences: FeedDisplayPreferences,
     dressPreferences: DressPreferences,
 ) {
+    val chronological by displayPreferences.chronological.collectAsState()
     val hideReactions by displayPreferences.hideReactions.collectAsState()
     val hideSuggested by displayPreferences.hideSuggested.collectAsState()
     val hidePeopleYouMayKnow by displayPreferences.hidePeopleYouMayKnow.collectAsState()
@@ -191,6 +192,17 @@ fun EnhancementsScreen(
                     supportingContent = { Text("Ποιες ομάδες, σελίδες ή άτομα επιτρέπονται στο feed") },
                     trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenAllowedSources),
+                )
+                ListItem(
+                    headlineContent = { Text("Χρονολογικό feed στο ★ (δοκιμαστικό)") },
+                    supportingContent = { Text("Τα «Feeds» του Facebook: μόνο όσα ακολουθείς, τα νεότερα πρώτα") },
+                    trailingContent = {
+                        Switch(
+                            checked = chronological,
+                            onCheckedChange = displayPreferences::setChronological,
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 ListItem(
                     headlineContent = { Text("Απόκρυψη reactions") },

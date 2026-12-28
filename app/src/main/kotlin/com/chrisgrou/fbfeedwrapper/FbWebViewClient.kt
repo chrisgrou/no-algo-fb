@@ -9,7 +9,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 
 private val INJECTED_ASSETS = listOf(
-    // First: the sooner it pins document.hidden and gets its listeners in, the smaller
+    "feed_page.js",
+    // As early as can be: the sooner it pins document.hidden and gets its listeners in, the smaller
     // the window in which Facebook could still see a visibility change.
     "resume_guard.js",
     "feed_filter.js",
@@ -27,7 +28,7 @@ private val INJECTED_ASSETS = listOf(
 )
 
 /** For a page beside the feed: its looks and the photo saving, nothing about the feed. */
-val PAGE_ASSETS = listOf("feed_display.js", "image_save.js", "dress.js")
+val PAGE_ASSETS = listOf("feed_page.js", "feed_display.js", "image_save.js", "dress.js")
 
 /**
  * Injects the resume-guard, feed-filtering (Feature 1), post-history, scroll-position
@@ -47,6 +48,7 @@ class FbWebViewClient(
     // The looks don't wait for the whole page, or Facebook's own bars would show first.
     override fun onPageCommitVisible(view: WebView, url: String?) {
         super.onPageCommitVisible(view, url)
+        inject(view, "feed_page.js")
         inject(view, "dress.js")
     }
 

@@ -49,9 +49,8 @@
     }
   }
 
-  // Both signals are needed; see feed_filter.js.
   function isFeedPage() {
-    return document.title === 'Facebook' && (location.pathname === '/' || location.pathname === '');
+    return window.__ffwIsFeedPage();
   }
 
   // Far down the feed the rows on top may have been unloaded, hence the mark.
