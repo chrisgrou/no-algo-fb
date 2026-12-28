@@ -20,7 +20,6 @@ class MediaBridge(
     private val onImageUrlCallback: (String) -> Unit,
     private val onImageDataUrlCallback: (String) -> Unit,
     private val onImageResolveFailedCallback: (String) -> Unit,
-    private val onImageAskedCallback: () -> Unit = {},
     private val onVideoCallback: (VideoSource) -> Unit = {},
     private val onZoomCallback: (Boolean) -> Unit = {},
 ) {
@@ -41,12 +40,6 @@ class MediaBridge(
     @JavascriptInterface
     fun onImageResolveFailed(reason: String) {
         mainHandler.post { onImageResolveFailedCallback(reason) }
-    }
-
-    /** "Save" was pressed in Facebook's menu, and the image is still to come. */
-    @JavascriptInterface
-    fun onImageAsked() {
-        mainHandler.post { onImageAskedCallback() }
     }
 
     /** False if there is nothing in it to play, and Facebook should. */

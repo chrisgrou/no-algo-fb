@@ -183,6 +183,21 @@
     window.addEventListener(BLOCKED[i], intercept, true);
   }
 
+  // Facebook has been seen to fetch the feed anew within a second of a return with all of the
+  // above held back. What else happens then, and whether it was the user's own finger, for the
+  // debug dump. Only noted, nothing is held back.
+  ['online', 'offline', 'focus', 'blur'].forEach(function (type) {
+    window.addEventListener(type, function (event) {
+      if (event.target === window) record('note ' + type);
+    }, true);
+  });
+  var touchNoted = null;
+  window.addEventListener('touchstart', function () {
+    if (!left || touchNoted === left) return;
+    touchNoted = left;
+    record('note first touch since');
+  }, { capture: true, passive: true });
+
   // ...and stop new listeners for those events from being registered at all, which
   // covers the window-targeted ones (pageshow/pagehide/freeze/resume) that a capturing
   // window listener can't get ahead of. Only the blocked names are affected; every

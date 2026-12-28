@@ -153,7 +153,6 @@ class FeedActivity : ComponentActivity() {
                 onSaveImage = ::saveImage,
                 onSaveImageDataUrl = ::saveImageDataUrl,
                 onImageResolveFailed = ::onImageResolveFailed,
-                onImageAsked = ::onImageAsked,
                 savingVideo = savingVideo,
                 onSaveVideo = ::saveVideo,
             )
@@ -251,7 +250,7 @@ class FeedActivity : ComponentActivity() {
     private fun isRecentDuplicateSave(key: String): Boolean {
         val now = SystemClock.elapsedRealtime()
         if (key == lastSaveKey && now - lastSaveAtMs < DUPLICATE_SAVE_WINDOW_MS) {
-            Toast.makeText(this, "Η εικόνα αποθηκεύεται ήδη ή μόλις αποθηκεύτηκε", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Η φωτογραφία έχει ήδη αποθηκευτεί", Toast.LENGTH_SHORT).show()
             return true
         }
         lastSaveKey = key
@@ -263,7 +262,6 @@ class FeedActivity : ComponentActivity() {
     // MediaBridge.onImageUrl / MediaDownloader.saveImage.
     private fun saveImage(url: String) = withStoragePermission {
         if (isRecentDuplicateSave(url)) return@withStoragePermission
-        Toast.makeText(this, "Αποθήκευση εικόνας...", Toast.LENGTH_SHORT).show()
         activityScope.launch { reportSaveResult(MediaDownloader.saveImage(this@FeedActivity, url)) }
     }
 
@@ -273,7 +271,6 @@ class FeedActivity : ComponentActivity() {
     // MediaBridge.onImageDataUrl / MediaDownloader.saveImageDataUrl.
     private fun saveImageDataUrl(dataUrl: String) = withStoragePermission {
         if (isRecentDuplicateSave("data:${dataUrl.length}:${dataUrl.hashCode()}")) return@withStoragePermission
-        Toast.makeText(this, "Αποθήκευση εικόνας...", Toast.LENGTH_SHORT).show()
         activityScope.launch { reportSaveResult(MediaDownloader.saveImageDataUrl(this@FeedActivity, dataUrl)) }
     }
 
@@ -281,10 +278,6 @@ class FeedActivity : ComponentActivity() {
     // MediaBridge.onImageResolveFailed / image_save.js.
     private fun onImageResolveFailed(reason: String) {
         Toast.makeText(this, "Αποτυχία αποθήκευσης εικόνας: $reason", Toast.LENGTH_LONG).show()
-    }
-
-    private fun onImageAsked() {
-        Toast.makeText(this, "Το Facebook ετοιμάζει τη φωτογραφία...", Toast.LENGTH_SHORT).show()
     }
 
     // The one being saved and how much of it, in percent. Goes on with the player closed.
@@ -300,7 +293,7 @@ class FeedActivity : ComponentActivity() {
             val result = VideoSaver.save(this@FeedActivity, source) { savingVideo = source to it }
             savingVideo = null
             val message = result.fold(
-                onSuccess = { if (it.small) "Το βίντεο αποθηκεύτηκε, αλλά σε μικρή ανάλυση" else "Το βίντεο αποθηκεύτηκε στη Συλλογή" },
+                onSuccess = { if (it.small) "Το βίντεο αποθηκεύτηκε, αλλά σε μικρή ανάλυση" else "Αποθηκεύτηκε στη Συλλογή" },
                 onFailure = { "Αποτυχία αποθήκευσης βίντεο: ${it.message}" },
             )
             Toast.makeText(this@FeedActivity, message, Toast.LENGTH_LONG).show()
@@ -311,8 +304,10 @@ class FeedActivity : ComponentActivity() {
     // MediaStore one.
     private fun reportSaveResult(result: Result<Uri>) {
         if (result.isSuccess) {
-            Toast.makeText(this, "Η εικόνα αποθηκεύτηκε στη Συλλογή", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Αποθηκεύτηκε στη Συλλογή", Toast.LENGTH_SHORT).show()
         } else {
+            // Another try is no repeat.
+            lastSaveKey = null
             val error = result.exceptionOrNull()
             Toast.makeText(
                 this,
@@ -380,7 +375,6 @@ private fun App(
     onSaveImage: (String) -> Unit,
     onSaveImageDataUrl: (String) -> Unit,
     onImageResolveFailed: (String) -> Unit,
-    onImageAsked: () -> Unit,
     savingVideo: Pair<VideoSource, Int>?,
     onSaveVideo: (VideoSource) -> Unit,
 ) {
@@ -443,7 +437,6 @@ private fun App(
             onSaveImage = onSaveImage,
             onSaveImageDataUrl = onSaveImageDataUrl,
             onImageResolveFailed = onImageResolveFailed,
-            onImageAsked = onImageAsked,
             onVideo = { page, source -> video = page to source },
             onZoom = { zoomed = it },
         )
@@ -606,7 +599,6 @@ private fun App(
                 onSaveImage = onSaveImage,
                 onSaveImageDataUrl = onSaveImageDataUrl,
                 onImageResolveFailed = onImageResolveFailed,
-                onImageAsked = onImageAsked,
                 onVideo = { from, source -> video = from to source },
                 debugButton = BuildConfig.DEBUG && debugButtonEnabled,
                 onDebugDump = onDebugDump,
@@ -649,7 +641,6 @@ private fun createFeedWebView(
     onSaveImage: (String) -> Unit,
     onSaveImageDataUrl: (String) -> Unit,
     onImageResolveFailed: (String) -> Unit,
-    onImageAsked: () -> Unit,
     onVideo: (WebView, VideoSource) -> Unit,
     onZoom: (Boolean) -> Unit,
 ): WebView {
@@ -739,7 +730,6 @@ private fun createFeedWebView(
                 onImageUrlCallback = onSaveImage,
                 onImageDataUrlCallback = onSaveImageDataUrl,
                 onImageResolveFailedCallback = onImageResolveFailed,
-                onImageAskedCallback = onImageAsked,
                 onVideoCallback = { onVideo(this, it) },
                 onZoomCallback = onZoom,
             ),

@@ -19,7 +19,6 @@
   var nativeCreateObjectURL = URL.createObjectURL;
   URL.createObjectURL = function (obj) {
     var url = nativeCreateObjectURL.call(URL, obj);
-    noteArrival(obj);
     try {
       blobRegistry[url] = obj;
       blobOrder.push(url);
@@ -28,54 +27,39 @@
     return url;
   };
 
-  // Facebook only starts getting the image once "Save" is pressed in its menu, and shows
-  // nothing meanwhile. The app says that it heard, and how long each step took goes to the
-  // debug dump, with the size of what came next to what was on the screen.
-  var askedAt = 0;
-
-  function log(text) {
-    if (window.__ffwLog) window.__ffwLog('save: ' + text);
-  }
-
-  // From an on-device capture: a [role=dialog] of buttons named "Save", "I don't want to see
-  // this" and "Find support or report photo".
-  function isPhotoMenuSave(target) {
+  // "Save" in the menu of a photo. Facebook only starts getting the image then, and took 4.6
+  // seconds in an on-device capture to come up with the very size that was on the screen
+  // (1080x1440). So the one on the screen is saved, and Facebook isn't asked.
+  // The menu is a [role=dialog] of buttons named "Save", "I don't want to see this" and "Find
+  // support or report photo"; a tap beside them, on the dialog itself, closes it.
+  function photoMenu(target) {
     var row = target.closest && target.closest('[role="button"][aria-label="Save"]');
     var menu = row && row.closest('[role="dialog"]');
-    return !!menu && !!menu.querySelector('[role="button"][aria-label*="report photo"]');
+    return menu && menu.querySelector('[role="button"][aria-label*="report photo"]') ? menu : null;
   }
 
-  document.addEventListener('click', function (e) {
-    if (!isPhotoMenuSave(e.target)) return;
-    askedAt = Date.now();
-    var shown = [].filter.call(document.images, function (i) {
+  function photoOnScreen() {
+    var x = window.innerWidth / 2;
+    return [].filter.call(document.images, function (i) {
       var r = i.getBoundingClientRect();
-      return r.width > window.innerWidth * 0.45 && r.bottom > 0 && r.top < window.innerHeight;
+      return r.width > x && r.left < x && r.right > x && r.bottom > 0 && r.top < window.innerHeight &&
+        /^https:/.test(i.currentSrc) && i.naturalWidth > 200 && !i.closest('[role="dialog"],[data-type="video"]');
     }).pop();
-    log('asked, on screen ' + (shown ? shown.naturalWidth + 'x' + shown.naturalHeight : 'none'));
-    callNativeMedia('onImageAsked');
-  }, true);
-
-  function noteArrival(blob) {
-    if (!askedAt || Date.now() - askedAt > 60000 || !/^image\//.test((blob && blob.type) || '')) return;
-    var asked = askedAt;
-    askedAt = 0;
-    log('image after ' + (Date.now() - asked) + 'ms, ' + blob.type + ' ' + blob.size + ' bytes');
-    try {
-      var origin = performance.timeOrigin;
-      performance.getEntriesByType('resource').forEach(function (r) {
-        if (origin + r.startTime < asked - 50) return;
-        log('  ' + r.initiatorType + ' ' + r.name.split('?')[0].slice(0, 70) + ' at ' +
-          Math.round(origin + r.startTime - asked) + 'ms for ' + Math.round(r.duration) + 'ms');
-      });
-      createImageBitmap(blob).then(function (b) { log('image is ' + b.width + 'x' + b.height); }, function () {});
-    } catch (e) { /* only for the log */ }
   }
+
+  window.addEventListener('click', function (e) {
+    var menu = photoMenu(e.target);
+    var photo = menu && photoOnScreen();
+    if (!photo || !window.NativeMedia) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    callNativeMedia('onImageUrl', photo.currentSrc);
+    menu.click();
+  }, true);
 
   function callNativeMedia(method, arg) {
     try {
-      // The bridge finds a method by how many arguments it is given.
-      if (window.NativeMedia) arg === undefined ? window.NativeMedia[method]() : window.NativeMedia[method](arg);
+      if (window.NativeMedia) window.NativeMedia[method](arg);
     } catch (e) {}
   }
 
