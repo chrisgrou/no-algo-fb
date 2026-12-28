@@ -397,11 +397,49 @@
     return i;
   }
 
+  // Facebook asks for more only once its loader is seen, that is at the very end, and the
+  // reader waits there. So while the end is less than AHEAD screens away the loader is
+  // drawn, unseen, in the middle of the screen instead of its own place. Only drawn: the
+  // page's layout stays as it was. It is back in place before its place comes into view.
+  var early = null;
+  var earlyShift = 0;
+
+  function placeEarly() {
+    if (!early) return;
+    var r = early.getBoundingClientRect();
+    var top = r.top - earlyShift;
+    var inPlace = top + r.height / 2 <= window.innerHeight;
+    var shift = inPlace ? 0 : Math.round((window.innerHeight - r.height) / 2 - top);
+    if (shift === earlyShift) return;
+    earlyShift = shift;
+    early.style.transform = shift ? 'translateY(' + shift + 'px)' : '';
+    early.style.opacity = shift ? '0' : '';
+    early.style.pointerEvents = shift ? 'none' : '';
+  }
+
+  function askEarly(on) {
+    if (early && (!on || !early.isConnected)) {
+      early.style.transform = early.style.opacity = early.style.pointerEvents = '';
+      early = null;
+      earlyShift = 0;
+    }
+    if (!on) return;
+    if (!early) {
+      var scroller = document.querySelector(SCROLLER_SELECTOR);
+      if (!scroller) return;
+      for (var i = loaderStart(scroller); i < scroller.children.length && !early; i++) {
+        if (scroller.children[i].getBoundingClientRect().height >= 40) early = scroller.children[i];
+      }
+    }
+    placeEarly();
+  }
+
   // Seen by nobody it would go on loading by itself, when nothing of what comes is wanted.
   // So after MAX_BATCHES it is put away until the next touch, its room left as it was.
   var restedHeight = 0;
   function restLoader(rest) {
     if (!rest && !restedHeight) return;
+    if (rest) askEarly(false);
     var scroller = document.querySelector(SCROLLER_SELECTOR);
     if (!scroller) return;
     var rows = scroller.children;
@@ -434,7 +472,8 @@
     var bottom = 0;
     var scroller = document.querySelector(SCROLLER_SELECTOR);
     var items = scroller ? scroller.children : document.body.children;
-    for (var i = 0; i < items.length; i++) {
+    var end = scroller ? loaderStart(scroller) : items.length;
+    for (var i = 0; i < end; i++) {
       if (items[i].hasAttribute(HIDDEN_ATTR) || !occupiesSpace(items[i])) continue;
       var r = items[i].getBoundingClientRect();
       if (r.bottom > bottom) bottom = r.bottom;
@@ -463,6 +502,7 @@
     window.addEventListener(type, noteTouch, { passive: true, capture: true });
   });
   window.addEventListener('scroll', function () {
+    placeEarly();
     if (nudging) return;
     lastScrollAt = Date.now();
     scheduleLoadMore();
@@ -511,6 +551,7 @@
   function maybeLoadMore() {
     loadMoreTimer = null;
     if (!filteringEnabled() || allowed.size === 0 || (feedScopeGuardEnabled() && !isFeedPage())) {
+      askEarly(false);
       showLoading(false);
       return;
     }
@@ -524,10 +565,23 @@
     if (count > lastPostCount) {
       loadMoreAttempts = 0;
       batches++;
+      // It may be the same loader as before, and has to come into view anew.
+      if (early) {
+        askEarly(false);
+        lastPostCount = count;
+        loadMoreTimer = setTimeout(maybeLoadMore, 50);
+        return;
+      }
     }
     lastPostCount = count;
     var left = visibleContentBottom() - window.innerHeight;
-    if (left > AHEAD * window.innerHeight || (left > NEAR * window.innerHeight && loadMoreAttempts > 0)) {
+    if (left > AHEAD * window.innerHeight) {
+      askEarly(false);
+      showLoading(false);
+      return;
+    }
+    if (left > NEAR * window.innerHeight && loadMoreAttempts > 0) {
+      askEarly(batches < MAX_BATCHES);
       showLoading(false);
       return;
     }
@@ -536,6 +590,7 @@
       showLoading(false);
       return;
     }
+    askEarly(true);
     showLoading(left < 120);
     if (fingers > 0 || nudging || Date.now() - lastScrollAt < SETTLE_MS) {
       loadMoreTimer = setTimeout(maybeLoadMore, SETTLE_MS);
@@ -546,7 +601,8 @@
       window.__ffwLog('load-more: attempt ' + loadMoreAttempts + ' batch ' + batches + ' posts=' + count +
         ' bottom=' + Math.round(left + window.innerHeight) + ' docH=' + document.documentElement.scrollHeight);
     }
-    nudgeScroll();
+    // The loader in view is all it should take; the nudge is for when it wasn't.
+    if (!early || loadMoreAttempts > 1) nudgeScroll();
     loadMoreTimer = setTimeout(maybeLoadMore, RETRY_MS);
   }
 
