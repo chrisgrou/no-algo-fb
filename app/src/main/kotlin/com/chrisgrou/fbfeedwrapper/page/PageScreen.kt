@@ -6,19 +6,26 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -62,6 +70,9 @@ enum class PageKind { Notifications, Search }
 /**
  * A page of Facebook's beside the feed, opened by the user and closed for good on the way
  * back. In a WebView of its own, so that the feed stays where it was.
+ *
+ * The notifications hang from the bar, over the feed. What is opened from them takes the
+ * whole screen, and the way back leads to them again.
  */
 @Composable
 fun PageScreen(
@@ -75,6 +86,9 @@ fun PageScreen(
 ) {
     val context = LocalContext.current
     var webView by remember { mutableStateOf<WebView?>(null) }
+    // Both change as the page in the WebView does.
+    var deeper by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(false) }
 
     fun open(url: String) {
         val view = webView ?: createPage(
@@ -82,6 +96,10 @@ fun PageScreen(
             DressBridge(dressPreferences, displayPreferences, bar = false),
             displayPreferences,
             MediaBridge(onSaveImage, onSaveImageDataUrl, onImageResolveFailed),
+            onMoved = {
+                deeper = it.canGoBack()
+                shown = true
+            },
         ).also { webView = it }
         view.loadUrl(url)
     }
@@ -93,21 +111,69 @@ fun PageScreen(
     val back = { if (webView?.canGoBack() == true) webView?.goBack() else onClose() }
     BackHandler { back() }
 
-    Column(Modifier.fillMaxSize()) {
-        when (kind) {
-            PageKind.Notifications -> PageBar(onBack = { back() }, onClose = onClose) {
-                Text("Ειδοποιήσεις", style = MaterialTheme.typography.titleLarge)
+    val page: @Composable () -> Unit = {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            webView?.let { view ->
+                // White until there is a page to show, otherwise.
+                AndroidView(
+                    factory = { view },
+                    update = { it.alpha = if (shown) 1f else 0f },
+                    modifier = Modifier.fillMaxSize().clipToBounds(),
+                )
             }
-            PageKind.Search -> SearchBar(
+            if (webView != null && !shown) {
+                Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            }
+        }
+    }
+
+    when (kind) {
+        PageKind.Notifications -> PopupFrame(whole = deeper, onClose = onClose) {
+            PageBar(onBack = if (deeper) ({ back() }) else null, onClose = onClose) {
+                Text("Ειδοποιήσεις", style = MaterialTheme.typography.titleMedium)
+            }
+            page()
+        }
+        PageKind.Search -> Column(Modifier.fillMaxSize()) {
+            SearchBar(
                 onBack = { back() },
                 onClose = onClose,
                 onSearch = { open(SEARCH_URL_PREFIX + Uri.encode(it)) },
             )
+            page()
         }
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            webView?.let { view ->
-                AndroidView(factory = { view }, modifier = Modifier.fillMaxSize().clipToBounds())
-            }
+    }
+}
+
+/**
+ * A card under the feed's bar, or the [whole] screen. Always as wide as the screen: the
+ * page works out its layout for the width it was opened at.
+ */
+@Composable
+internal fun PopupFrame(whole: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val height = maxHeight
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = "Κλείσιμο",
+                    onClick = onClose,
+                ),
+        )
+        Surface(
+            shape = RoundedCornerShape(if (whole) 0.dp else 22.dp),
+            color = MaterialTheme.colorScheme.bar,
+            shadowElevation = 12.dp,
+            modifier = Modifier
+                .padding(top = if (whole) 0.dp else BarHeight + 4.dp)
+                .fillMaxWidth()
+                .height(if (whole) height else height * 0.76f),
+        ) {
+            Column(content = content)
         }
     }
 }
@@ -146,14 +212,16 @@ internal fun SearchBar(onBack: () -> Unit, onClose: () -> Unit, onSearch: (Strin
 }
 
 @Composable
-internal fun PageBar(onBack: () -> Unit, onClose: () -> Unit, title: @Composable () -> Unit) {
+internal fun PageBar(onBack: (() -> Unit)?, onClose: () -> Unit, title: @Composable () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.bar, contentColor = MaterialTheme.colorScheme.onSurface) {
         Row(
             Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Πίσω") }
-            Box(Modifier.weight(1f).padding(start = 4.dp)) { title() }
+            if (onBack != null) {
+                IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Πίσω") }
+            }
+            Box(Modifier.weight(1f).padding(start = if (onBack != null) 4.dp else 16.dp)) { title() }
             // Straight to the feed, however deep the page was browsed.
             IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Επιστροφή στο feed") }
         }
@@ -187,6 +255,7 @@ private fun createPage(
     dress: DressBridge,
     displayPreferences: FeedDisplayPreferences,
     media: MediaBridge,
+    onMoved: (WebView) -> Unit,
 ) = WebView(context).apply {
     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     settings.javaScriptEnabled = true
@@ -197,5 +266,5 @@ private fun createPage(
     addJavascriptInterface(dress, "NativeDress")
     addJavascriptInterface(displayPreferences, "NativeDisplay")
     addJavascriptInterface(media, "NativeMedia")
-    webViewClient = FbWebViewClient(assets = PAGE_ASSETS)
+    webViewClient = FbWebViewClient(onHistoryChanged = onMoved, assets = PAGE_ASSETS)
 }

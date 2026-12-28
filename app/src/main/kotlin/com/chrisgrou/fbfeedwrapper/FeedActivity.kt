@@ -327,7 +327,7 @@ class FeedActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { Feed, Settings, Sync, AllowedSources, Debug, TabIcons, Enhancements, History, Appearance, Page }
+private enum class Screen { Feed, Settings, Sync, AllowedSources, Debug, TabIcons, Enhancements, History, Appearance }
 
 @Composable
 private fun App(
@@ -436,6 +436,9 @@ private fun App(
     // Switching it on again is asking for another try.
     LaunchedEffect(chronological) { if (!chronological) chronologicalFailed = false }
 
+    // Over the feed, which stays as it is underneath.
+    var page by remember { mutableStateOf<PageKind?>(null) }
+
     // Handles a Facebook link tapped while the app was already running (singleTask
     // hands FeedActivity.onNewIntent the new intent instead of recreating anything —
     // see there). A cold start's own first URL is startUrl above, loaded once by
@@ -444,10 +447,10 @@ private fun App(
         val url = pendingExternalUrl ?: return@LaunchedEffect
         webView.loadUrl(url)
         screen = Screen.Feed
+        page = null
         onPendingExternalUrlHandled()
     }
 
-    var page by remember { mutableStateOf(PageKind.Notifications) }
     // Facebook's number as it was when the notifications were last opened. The feed's own
     // page doesn't hear that they were seen on the other one.
     var seenUnread by remember { mutableIntStateOf(0) }
@@ -461,15 +464,6 @@ private fun App(
     SaneBookTheme(dark = dressed && dark, accent = accent) {
         SystemBars(dressed)
         when (screen) {
-            Screen.Page -> PageScreen(
-                kind = page,
-                onClose = { screen = Screen.Feed },
-                dressPreferences = dressPreferences,
-                displayPreferences = displayPreferences,
-                onSaveImage = onSaveImage,
-                onSaveImageDataUrl = onSaveImageDataUrl,
-                onImageResolveFailed = onImageResolveFailed,
-            )
             Screen.Appearance -> AppearanceScreen(
                 onBack = { screen = Screen.Settings },
                 preferences = dressPreferences,
@@ -489,7 +483,6 @@ private fun App(
                 onOpenPage = { kind ->
                     if (kind == PageKind.Notifications) seenUnread = dressState.unread
                     page = kind
-                    screen = Screen.Page
                 },
                 onOpenSettings = { screen = Screen.Settings },
                 tabPreferences = tabPreferences,
@@ -542,6 +535,17 @@ private fun App(
                     webView.loadUrl(SEARCH_URL_PREFIX + Uri.encode(query))
                     screen = Screen.Feed
                 },
+            )
+        }
+        page?.let { kind ->
+            PageScreen(
+                kind = kind,
+                onClose = { page = null },
+                dressPreferences = dressPreferences,
+                displayPreferences = displayPreferences,
+                onSaveImage = onSaveImage,
+                onSaveImageDataUrl = onSaveImageDataUrl,
+                onImageResolveFailed = onImageResolveFailed,
             )
         }
     }

@@ -1,9 +1,12 @@
 package com.chrisgrou.fbfeedwrapper
 
 import android.content.Intent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -14,6 +17,8 @@ import com.chrisgrou.fbfeedwrapper.dress.DressPreferences
 import com.chrisgrou.fbfeedwrapper.dress.FeedTopBar
 import com.chrisgrou.fbfeedwrapper.dress.SaneBookTheme
 import com.chrisgrou.fbfeedwrapper.dress.showIcon
+import com.chrisgrou.fbfeedwrapper.page.PageBar
+import com.chrisgrou.fbfeedwrapper.page.PopupFrame
 import com.chrisgrou.fbfeedwrapper.page.SearchBar
 import com.chrisgrou.fbfeedwrapper.settings.EnhancementsScreen
 import com.chrisgrou.fbfeedwrapper.settings.FeedDisplayPreferences
@@ -59,6 +64,16 @@ class ScreenshotTest {
     @Test fun barsDark() = shoot("bars-dark", true, Accent.Blue) { Bars() }
 
     @Test fun barsLight() = shoot("bars-light", false, Accent.Purple) { Bars() }
+
+    @Test fun notifications() = shoot("notifications", true, Accent.Blue) {
+        Box {
+            FeedTopBar(mine = true, onMine = {}, unread = 0, onSearch = {}, onNotifications = {}, onSettings = {})
+            PopupFrame(whole = false, onClose = {}) {
+                PageBar(onBack = null, onClose = {}) { Text("Ειδοποιήσεις", style = MaterialTheme.typography.titleMedium) }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Text("Η σελίδα του Facebook") }
+            }
+        }
+    }
 
     @Test fun appearance() = shoot("appearance", true, Accent.Blue) { AppearanceScreen({}, DressPreferences(app)) }
 
