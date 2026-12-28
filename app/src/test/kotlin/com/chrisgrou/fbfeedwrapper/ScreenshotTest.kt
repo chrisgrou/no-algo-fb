@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.chrisgrou.fbfeedwrapper.debug.DebugButton
 import com.chrisgrou.fbfeedwrapper.dress.Accent
 import com.chrisgrou.fbfeedwrapper.dress.AppearanceScreen
 import com.chrisgrou.fbfeedwrapper.dress.DressBridge
@@ -56,9 +57,11 @@ class ScreenshotTest {
 
     @Composable
     private fun Bars() = Column {
-        FeedTopBar(mine = true, onMine = {}, unread = 3, onSearch = {}, onNotifications = {}, onSettings = {})
-        FeedTopBar(mine = false, onMine = {}, unread = 0, onSearch = {}, onNotifications = {}, onSettings = {})
+        FeedTopBar(mine = true, onMine = {}, unread = 3, onMenu = {}, onSearch = {}, onNotifications = {}, onSettings = {})
+        FeedTopBar(mine = false, onMine = {}, unread = 0, onMenu = {}, onSearch = {}, onNotifications = {}, onSettings = {})
         SearchBar(onBack = {}, onClose = {}, onSearch = {})
+        DebugButton(visible = true, onClick = {})
+        DebugButton(visible = false, onClick = {})
     }
 
     @Test fun barsDark() = shoot("bars-dark", true, Accent.Blue) { Bars() }
@@ -67,7 +70,7 @@ class ScreenshotTest {
 
     @Test fun notifications() = shoot("notifications", true, Accent.Blue) {
         Box {
-            FeedTopBar(mine = true, onMine = {}, unread = 0, onSearch = {}, onNotifications = {}, onSettings = {})
+            FeedTopBar(mine = true, onMine = {}, unread = 0, onMenu = {}, onSearch = {}, onNotifications = {}, onSettings = {})
             PopupFrame(whole = false, onClose = {}) {
                 PageBar(onBack = null, onClose = {}) { Text("Ειδοποιήσεις", style = MaterialTheme.typography.titleMedium) }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Text("Η σελίδα του Facebook") }

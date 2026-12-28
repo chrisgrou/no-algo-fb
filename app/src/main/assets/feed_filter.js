@@ -397,6 +397,27 @@
     return i;
   }
 
+  // When more was asked for and when it came, for the debug capture. Whether Facebook takes
+  // the loader's early place for "seen" can only be told on the device: "drawn early" and
+  // then posts, with no "reached" in between, is a yes.
+  var loadLog = window.__ffwLoadLog = [];
+  function logLoad(text) {
+    var left = (visibleContentBottom() - window.innerHeight) / window.innerHeight;
+    loadLog.push(new Date().toISOString().substring(11, 23) + ' ' + text + ' | screens left ' + left.toFixed(1));
+    if (loadLog.length > 120) loadLog.shift();
+  }
+
+  var loggedCount = 0;
+  function logBatch() {
+    if (!isFeedPage()) return;
+    var posts = document.querySelectorAll(POST_SELECTOR);
+    if (posts.length === loggedCount) return;
+    var kept = 0;
+    for (var i = 0; i < posts.length; i++) if (!posts[i].closest('[' + HIDDEN_ATTR + ']')) kept++;
+    logLoad('posts ' + loggedCount + ' -> ' + posts.length + ', shown ' + kept);
+    loggedCount = posts.length;
+  }
+
   // Facebook asks for more only once its loader is seen, that is at the very end, and the
   // reader waits there. So while the end is less than AHEAD screens away the loader is
   // drawn, unseen, in the middle of the screen instead of its own place. Only drawn: the
@@ -405,12 +426,14 @@
   var earlyShift = 0;
 
   function placeEarly() {
-    if (!early) return;
+    // Taken away by Facebook once the next posts are in.
+    if (!early || !early.isConnected) return;
     var r = early.getBoundingClientRect();
     var top = r.top - earlyShift;
     var inPlace = top + r.height / 2 <= window.innerHeight;
     var shift = inPlace ? 0 : Math.round((window.innerHeight - r.height) / 2 - top);
     if (shift === earlyShift) return;
+    if (!shift || !earlyShift) logLoad(shift ? 'loader drawn early' : 'loader reached');
     earlyShift = shift;
     early.style.transform = shift ? 'translateY(' + shift + 'px)' : '';
     early.style.opacity = shift ? '0' : '';
@@ -597,10 +620,7 @@
       return;
     }
     loadMoreAttempts++;
-    if (window.__ffwLog) {
-      window.__ffwLog('load-more: attempt ' + loadMoreAttempts + ' batch ' + batches + ' posts=' + count +
-        ' bottom=' + Math.round(left + window.innerHeight) + ' docH=' + document.documentElement.scrollHeight);
-    }
+    logLoad('attempt ' + loadMoreAttempts + ' batch ' + batches);
     // The loader in view is all it should take; the nudge is for when it wasn't.
     if (!early || loadMoreAttempts > 1) nudgeScroll();
     loadMoreTimer = setTimeout(maybeLoadMore, RETRY_MS);
@@ -698,9 +718,11 @@
     pending = requestAnimationFrame(function () {
       pending = null;
       applyFilter();
+      logBatch();
     });
   });
   observer.observe(document.body, { childList: true, subtree: true });
 
   applyFilter();
+  logBatch();
 })();

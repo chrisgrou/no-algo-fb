@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Facebook
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -50,6 +51,7 @@ fun FeedTopBar(
     mine: Boolean,
     onMine: (Boolean) -> Unit,
     unread: Int,
+    onMenu: () -> Unit,
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
     onSettings: () -> Unit,
@@ -61,6 +63,12 @@ fun FeedTopBar(
         ) {
             ViewSwitch(mine, onMine)
             Spacer(Modifier.weight(1f))
+            // With all of Facebook on, its own is right below.
+            if (mine) {
+                IconButton(onClick = onMenu) {
+                    Icon(Icons.Outlined.Menu, contentDescription = "Μενού του Facebook")
+                }
+            }
             IconButton(onClick = onSearch) {
                 Icon(Icons.Outlined.Search, contentDescription = "Αναζήτηση")
             }

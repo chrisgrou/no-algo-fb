@@ -23,13 +23,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,7 +36,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -50,6 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chrisgrou.fbfeedwrapper.debug.DUMP_FILTER_REPORT_JS
 import com.chrisgrou.fbfeedwrapper.debug.DUMP_NAV_REPORT_JS
 import com.chrisgrou.fbfeedwrapper.debug.DUMP_VIEWPORT_HTML_JS
+import com.chrisgrou.fbfeedwrapper.debug.DebugButton
 import com.chrisgrou.fbfeedwrapper.debug.shareHtmlDump
 import com.chrisgrou.fbfeedwrapper.dress.AppearanceScreen
 import com.chrisgrou.fbfeedwrapper.dress.DressBridge
@@ -319,6 +316,9 @@ class FeedActivity : ComponentActivity() {
         }
     }
 }
+
+/** Facebook's own menu. Its "Feeds", the feed in order of time, has no address of its own. */
+private const val MENU_URL = "https://m.facebook.com/bookmarks/"
 
 private enum class Screen { Feed, Settings, Sync, AllowedSources, Debug, TabIcons, Enhancements, History, Appearance }
 
@@ -717,7 +717,16 @@ private fun FbWebViewScreen(
         webView.goBack()
     }
 
-    Box(Modifier.fillMaxSize()) {
+    // The keyboard takes its room from the page.
+    var tallest by remember { mutableStateOf(IntSize.Zero) }
+    var typing by remember { mutableStateOf(false) }
+
+    Box(
+        Modifier.fillMaxSize().onSizeChanged {
+            if (it.width != tallest.width || it.height > tallest.height) tallest = it
+            typing = it.height < tallest.height * 3 / 4
+        },
+    ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             // Hands back the Activity's existing WebView rather than building one. It
@@ -736,32 +745,23 @@ private fun FbWebViewScreen(
                 mine = filteringEnabled,
                 onMine = displayPreferences::setFilteringEnabled,
                 unread = unread,
+                onMenu = { webView.loadUrl(MENU_URL) },
                 onSearch = { onOpenPage(PageKind.Search) },
                 onNotifications = { onOpenPage(PageKind.Notifications) },
                 onSettings = onOpenSettings,
             )
         }
 
-        // The floating Settings icon moved out (reachable via nav_override.js's
-        // overlay in Facebook's own top tab bar instead — see TabIconsScreen for
-        // where the user picks which native icon's slot it uses). The debug-capture
-        // icon stays floating, though — its whole point is capturing whatever screen
-        // the bug is actually on (e.g. the Replies pagination issue), which a button
-        // buried inside Settings can't do since navigating there leaves that screen.
-        // Toggleable now (Settings → Debug) rather than always shown. Offset down and
-        // in from the corner — flush top-end sat right on top of Facebook's own
-        // search/menu icons in that same corner.
+        // Settings → Debug. In the feed it comes and goes with the bar; anywhere else it stays,
+        // since a post or a menu is what there is to capture.
         if (BuildConfig.DEBUG && debugButtonEnabled) {
-            IconButton(
+            DebugButton(
+                visible = !typing && (barShown || !dressState.feed),
                 onClick = onDebugDump,
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).offset(x = (-40).dp, y = 48.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.ContentCopy,
-                    contentDescription = "Debug: αποστολή ορατού HTML",
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            }
+                // Level with the button to the top; elsewhere above the field of a comment.
+                modifier = Modifier.align(Alignment.BottomStart)
+                    .padding(start = 12.dp, bottom = if (dressState.feed) 16.dp else 72.dp),
+            )
         }
 
         // Debug-only: live filter counts, since console.log (see feed_filter.js)

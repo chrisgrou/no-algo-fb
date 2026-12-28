@@ -131,6 +131,13 @@ const val DUMP_NAV_REPORT_JS = """
   }
   lines.push('');
 
+  // feed_filter.js's record of when more posts were asked for and when they came.
+  lines.push('===== LOADING LOG =====');
+  var loads = window.__ffwLoadLog || [];
+  for (var q = 0; q < loads.length; q++) lines.push('  ' + loads[q]);
+  if (!loads.length) lines.push('(empty)');
+  lines.push('');
+
   var tablists = document.querySelectorAll('[role="tablist"]');
   lines.push('[role="tablist"] COUNT: ' + tablists.length);
   for (var k = 0; k < tablists.length; k++) {
