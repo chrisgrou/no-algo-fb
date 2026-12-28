@@ -14,8 +14,23 @@
   if (window.__ffwCommentSort) return;
   window.__ffwCommentSort = true;
 
+  // A thread of comments is in a box that can scroll by itself, and the first one's content is
+  // 3px taller than it (two on-device captures): the first swipe over it went into those
+  // instead of the page. Menus scroll for a reason and are left alone.
+  var boxes = document.createElement('style');
+  boxes.id = 'ffw-comment-boxes';
+  boxes.textContent = '[data-mcomponent="MScreen"]:not([role="dialog"]) ' +
+    '[data-type="container"].vscroller{overflow:visible!important}';
+  (document.head || document.documentElement).appendChild(boxes);
+
   var ROW = '[role="button"][aria-label^="Sorted by"]';
   var KINDS = { All: { name: 'All comments', label: 'Όλα' }, Newest: { name: 'Newest', label: 'Νεότερα' } };
+  // In an on-device capture "OK" came right after the choice, Facebook's label changed and was
+  // "Most relevant" again soon after. Its mark on the choice is made on the spot, and its server
+  // may not have heard of it yet: so no faster than a finger.
+  var MENU_MS = 300;
+  var CHOICE_MS = 800;
+  var LASTS_MS = 3000;
   var busy = null;
   var stopped = false;
   var lastAuto = 0;
@@ -60,6 +75,13 @@
       marks.children[1].classList.contains('visibility-hidden');
   }
 
+  // What the comments are, only to tell later whether they are others.
+  function comments() {
+    var r = row();
+    var list = r && r.parentElement;
+    return list ? list.textContent.slice(r.textContent.length, r.textContent.length + 600) : '';
+  }
+
   function until(what, ms, then) {
     var end = Date.now() + ms;
     (function look() {
@@ -74,12 +96,13 @@
     busy = kind;
     done.add(screenOf(r));
     var from = Date.now();
+    var before = comments();
     draw();
     // The menu isn't for the user to answer this time.
     document.documentElement.classList.add('ffw-sorting');
 
     function end(how) {
-      log(by + ' ' + kind.name + ': ' + how + ' after ' + (Date.now() - from) + 'ms');
+      log(by + ' ' + kind.name + ': ' + how + ' after ' + (Date.now() - from) + 'ms, other comments: ' + (comments() !== before));
       busy = null;
       document.documentElement.classList.remove('ffw-sorting');
       if (how !== 'done' && by === 'auto') stopped = true;
@@ -91,9 +114,14 @@
       if (!choice) return end('no menu');
       var menu = choice.closest('[role="dialog"]');
       function gone() { return !menu.isConnected || menu.getClientRects().length === 0; }
-      choice.click();
-      until(function () { return gone() || isOn(radio(kind) || choice); }, 3000, function (on) {
-        if (!on) return end('not marked');
+      setTimeout(function () { choice.click(); marked(); }, MENU_MS);
+      function marked() {
+        until(function () { return gone() || isOn(radio(kind) || choice); }, 3000, function (on) {
+          if (!on) return end('not marked');
+          setTimeout(confirm, CHOICE_MS);
+        });
+      }
+      function confirm() {
         if (!gone()) {
           var ok = menu.querySelector('[role="button"][aria-label="OK"]');
           if (!ok) return end('no OK');
@@ -102,8 +130,15 @@
         until(function () {
           var now = row();
           return gone() && now && sortedBy(now, kind);
-        }, 8000, function (sorted) { end(sorted ? 'done' : 'not sorted'); });
-      });
+        }, 8000, function (sorted) {
+          if (!sorted) return end('not sorted');
+          // The menu is gone, and what is left is to see that it lasts.
+          document.documentElement.classList.remove('ffw-sorting');
+          until(function () { var now = row(); return now && !sortedBy(now, kind); }, LASTS_MS, function (undone) {
+            end(undone ? 'taken back by Facebook' : 'done');
+          });
+        });
+      }
     });
   }
 
