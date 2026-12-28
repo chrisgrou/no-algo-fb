@@ -13,27 +13,22 @@ package com.chrisgrou.fbfeedwrapper.sync
 const val GROUPS_URL = "https://m.facebook.com/groups/"
 
 /**
- * Scrolls a list page from top to bottom in screen-sized steps, reading the rows on
- * screen at each step (lists unmount rows that scroll out of view, so a single read at
- * the end only sees the last screenful), and reports every candidate with whether it
- * looks like a real source and, if not, why. Nothing is silently dropped: rejected
+ * Reads the rows of a list page while the user scrolls through it (lists unmount rows that
+ * scroll out of view, so a single read at the end only sees the last screenful), and on
+ * [FINISH_SYNC_JS] reports every candidate with whether it looks like a real source and,
+ * if not, why. It never scrolls by itself: that is the user's to do. Nothing is silently dropped: rejected
  * entries are reported too, so the review screen can show them separately.
  *
  * A row is the smallest clickable element containing a picture; its name is its first
  * line of real text. If no such row exists (markup without <img> thumbnails) it falls
  * back to the old broad extraction, with subtitle text cut off the end of each name.
  */
-const val AUTO_SYNC_JS = """
+const val START_SYNC_JS = """
 (function () {
   if (window.__ffwSyncRunning) return;
   window.__ffwSyncRunning = true;
 
-  var STABLE_ROUNDS_NEEDED = 4;
-  var MAX_ROUNDS = 150;
-  var STEP_MS = 700;
-  var rounds = 0;
-  var stableRounds = 0;
-  var lastKey = '';
+  var READ_MS = 200;
 
   // Accumulated across the whole scroll, not read once at the end: these lists unmount
   // rows that have scrolled far out of view (a row far above or below the viewport has
@@ -57,10 +52,6 @@ const val AUTO_SYNC_JS = """
 
   function clean(text) {
     return (text || '').replace(PRIVATE_USE_RE, '').replace(/\s+/g, ' ').trim();
-  }
-
-  function scroller() {
-    return document.querySelector('[data-type="vscroller"]');
   }
 
   function leafTexts(el) {
@@ -154,46 +145,31 @@ const val AUTO_SYNC_JS = """
 
   function readPage() {
     usedRows += collectRows();
+    if (window.NativeSync) window.NativeSync.onProgress(order.length);
   }
 
-  function finish() {
+  var timer = null;
+  function readSoon() {
+    if (timer) return;
+    timer = setTimeout(function () { timer = null; readPage(); }, READ_MS);
+  }
+
+  window.__ffwSyncFinish = function () {
+    clearTimeout(timer);
+    window.removeEventListener('scroll', readSoon, true);
+    readPage();
     if (usedRows === 0) collectBroad();
     var out = [];
     for (var i = 0; i < order.length; i++) out.push(acc[order[i]]);
     window.__ffwSyncRunning = false;
+    window.__ffwSyncFinish = null;
     if (window.NativeSync) window.NativeSync.onComplete(JSON.stringify(out));
-  }
+  };
 
-  function step() {
-    var sc = scroller();
-    var before = (window.scrollY || 0) + '|' + (sc ? sc.scrollTop : 0) + '|' +
-      document.body.scrollHeight;
-    readPage();
-    var dy = Math.round(window.innerHeight * 0.7);
-    if (sc) sc.scrollTop = sc.scrollTop + dy;
-    window.scrollBy(0, dy);
-    rounds++;
-
-    var after = (window.scrollY || 0) + '|' + (sc ? sc.scrollTop : 0) + '|' +
-      document.body.scrollHeight;
-    // "Stable" means a scroll step neither moved the page nor grew it: the true end.
-    if (after === before && after === lastKey) stableRounds++; else stableRounds = 0;
-    lastKey = after;
-
-    if (window.NativeSync) window.NativeSync.onProgress(rounds, order.length);
-
-    if (stableRounds >= STABLE_ROUNDS_NEEDED || rounds >= MAX_ROUNDS) {
-      readPage();
-      finish();
-      return;
-    }
-    setTimeout(step, STEP_MS);
-  }
-
-  // Start from the top so rows above wherever the user happened to be aren't missed.
-  var sc0 = scroller();
-  if (sc0) sc0.scrollTop = 0;
-  window.scrollTo(0, 0);
-  setTimeout(step, 600);
+  window.addEventListener('scroll', readSoon, { passive: true, capture: true });
+  readPage();
 })();
 """
+
+/** Answers false if no scan is running in the page, as after moving to another one. */
+const val FINISH_SYNC_JS = "window.__ffwSyncFinish ? (window.__ffwSyncFinish(), true) : false"

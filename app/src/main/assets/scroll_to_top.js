@@ -110,10 +110,72 @@
     }
   }
 
+  // With the app's own look (dress.js) it is a labelled pill under the app's bar, which
+  // comes along with that bar: on the way up.
+  var lastY = 0;
+  var goingUp = false;
+
+  function look() {
+    try {
+      var l = JSON.parse(window.NativeDress.getLook());
+      return l.on && l.bar ? l : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function asPill(el, colors) {
+    var arrow = 'M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z';
+    if (el.getAttribute('data-ffw-pill') !== '1') {
+      el.setAttribute('data-ffw-pill', '1');
+      el.textContent = '';
+      var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('width', '18');
+      svg.setAttribute('height', '18');
+      svg.style.fill = 'currentColor';
+      var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', arrow);
+      svg.appendChild(path);
+      el.appendChild(svg);
+      el.appendChild(document.createTextNode('Κορυφή'));
+    }
+    var s = el.style;
+    s.width = 'auto';
+    s.height = '36px';
+    s.padding = '0 16px 0 12px';
+    s.gap = '6px';
+    s.borderRadius = '18px';
+    s.fontSize = '14px';
+    s.fontFamily = 'Roboto, sans-serif';
+    s.fontWeight = '600';
+    s.bottom = 'auto';
+    s.top = '70px';
+    s.background = colors.accent;
+    s.color = colors.onAccent;
+  }
+
   function update() {
-    var visible = isFeedPage() && enabled() && currentY() > SHOW_THRESHOLD &&
-      !isTyping() && feedIsOnScreen();
+    var y = currentY();
+    if (Math.abs(y - lastY) > 4) {
+      goingUp = y < lastY;
+      lastY = y;
+    }
+    var colors = look();
+    var visible = isFeedPage() && enabled() && y > SHOW_THRESHOLD &&
+      !isTyping() && (colors ? window.__ffwFeedShown === true : feedIsOnScreen());
     var el = ensureButton();
+    if (colors) {
+      asPill(el, colors);
+      el.style.display = visible && goingUp ? 'flex' : 'none';
+      return;
+    }
+    if (el.getAttribute('data-ffw-pill') === '1') {
+      // The look was switched off: start over with the plain round one.
+      el.remove();
+      button = null;
+      el = ensureButton();
+    }
     var size = buttonSize();
     el.style.width = size + 'px';
     el.style.height = size + 'px';

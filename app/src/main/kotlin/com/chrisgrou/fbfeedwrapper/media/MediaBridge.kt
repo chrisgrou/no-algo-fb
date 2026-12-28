@@ -5,7 +5,7 @@ import android.os.Looper
 import android.webkit.JavascriptInterface
 
 /**
- * Bridges image_save.js back to MainActivity: a plain http(s) image URL (fetched
+ * Bridges image_save.js back to FeedActivity: a plain http(s) image URL (fetched
  * natively), a data: URL (a blob: source already resolved to bytes inside the page),
  * or the reason resolving one failed.
  */
@@ -13,7 +13,7 @@ class MediaBridge(
     // Named *Callback, not the same as the @JavascriptInterface methods below: with
     // identical names, a bare call inside the method binds to the method itself (Kotlin
     // prefers a real function over a property's invoke()) — an infinite self-call that
-    // kept every save from ever reaching MainActivity.
+    // kept every save from ever reaching FeedActivity.
     private val onImageUrlCallback: (String) -> Unit,
     private val onImageDataUrlCallback: (String) -> Unit,
     private val onImageResolveFailedCallback: (String) -> Unit,

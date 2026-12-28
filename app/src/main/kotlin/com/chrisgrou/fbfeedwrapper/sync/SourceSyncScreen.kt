@@ -24,7 +24,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,7 +77,7 @@ fun SourceSyncScreen(
     var scanning by remember { mutableStateOf(false) }
     var reviewing by remember { mutableStateOf(false) }
 
-    val progress by bridge.progress.collectAsState()
+    val found by bridge.found.collectAsState()
     val result by bridge.result.collectAsState()
 
     LaunchedEffect(result) {
@@ -152,11 +151,19 @@ fun SourceSyncScreen(
 
                 SyncControls(
                     scanning = scanning,
-                    scanFound = progress.found,
+                    scanFound = found,
                     collectedCount = collected.size,
                     onScan = {
                         scanning = true
-                        webViewRef?.evaluateJavascript(AUTO_SYNC_JS, null)
+                        webViewRef?.evaluateJavascript(START_SYNC_JS, null)
+                    },
+                    onFinish = {
+                        webViewRef?.evaluateJavascript(FINISH_SYNC_JS) { running ->
+                            if (running != "true") {
+                                bridge.clearResult()
+                                scanning = false
+                            }
+                        }
                     },
                     onReview = {
                         // Pre-tick every real source that isn't in the list yet: on a
@@ -184,6 +191,7 @@ private fun SyncControls(
     scanFound: Int,
     collectedCount: Int,
     onScan: () -> Unit,
+    onFinish: () -> Unit,
     onReview: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -194,15 +202,16 @@ private fun SyncControls(
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             if (scanning) {
-                Text("Σάρωση… βρέθηκαν $scanFound", style = MaterialTheme.typography.titleSmall)
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
-                )
+                Text("Διαβάζω τη λίστα… βρέθηκαν $scanFound", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Κυλάω τη λίστα αυτόματα — μην πατήσεις τίποτα.",
+                    "Κύλησέ την εσύ, με την ησυχία σου, μέχρι το τέλος.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
+                Button(onClick = onFinish, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    Text("Έφτασα στο τέλος")
+                }
             } else {
                 Text(
                     if (collectedCount == 0) {

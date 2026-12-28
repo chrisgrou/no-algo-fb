@@ -45,6 +45,12 @@
   // below the viewport's own top (i.e. it's genuinely covering something right now)
   // does this return anything but 0.
   function contentTop() {
+    // The app's own bar (dress.js) lies over the page.
+    var bar = document.documentElement.getAttribute('data-ffw-bar');
+    return Math.max(bar === 'mine' || bar === 'all' ? 58 : 0, facebookTop());
+  }
+
+  function facebookTop() {
     var tablist = document.querySelector('[role="tablist"]');
     if (!tablist) return 0;
     if (getComputedStyle(tablist).display === 'none') return 0;

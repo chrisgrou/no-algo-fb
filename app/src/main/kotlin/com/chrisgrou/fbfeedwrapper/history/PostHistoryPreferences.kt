@@ -21,7 +21,7 @@ data class HistoryEntry(val source: String, val snippet: String, val atMillis: L
  * (see that file's own comment) — so there's nothing to store that could jump straight
  * back to the exact post. This only remembers the source name and a text snippet of
  * whatever was on screen right before the app went to the background
- * (MainActivity.onPause), so Settings can show a short "recently seen" list purely for
+ * (FeedActivity.onPause), so Settings can show a short "recently seen" list purely for
  * recall; tapping an entry there opens a Facebook search for that source's name instead.
  */
 class PostHistoryPreferences(context: Context) {

@@ -1,0 +1,299 @@
+// Dresses Facebook's own page in the app's colours and makes room for the app's bar.
+//
+// Looks only: it adds one stylesheet of its own and marks rows with an attribute. It
+// never taps, types, scrolls or requests anything — whatever is done on the page is done
+// by the user's own finger.
+//
+// MARKUP NOTES (from on-device captures of m.facebook.com, dark mode):
+//   - Backgrounds are ".bg-s<n>::before" rules in <style> tags that keep arriving as more
+//     of the page loads. The numbers differ between page loads and mean nothing, so a
+//     rule is recognised by the colour in it.
+//   - Text colours are inline, "color:#5aa7ff".
+//   - The feed's scroller has as direct children, in this order: pull-to-refresh spinner,
+//     filler, logo row (43px), [role=tablist] (50px), "What's on your mind" (68px),
+//     stories (235px, an .hscroller), then the posts. All are in the flow, so hiding one
+//     leaves no gap.
+(function () {
+  if (window.__ffwDress) {
+    window.__ffwDress();
+    return;
+  }
+
+  var BAR_HEIGHT = 58;
+  var ROW = 'data-ffw-dress-row';
+  var SCROLLER = 'data-ffw-dress-feed';
+  var root = document.documentElement;
+
+  // What Facebook has, by "r,g,b", and what it becomes. Only the page's plain surfaces:
+  // what lies over photos (see-through blacks and whites) stays as it is.
+  var SURFACES = {
+    '36,37,38': '#15191d', // cards, header
+    '37,39,40': '#15191d',
+    '28,28,29': '#15191d',
+    '24,25,26': '#0a0c0e', // page
+    '16,16,17': '#0a0c0e',
+    '5,5,5': '#0a0c0e', // between posts
+    '50,52,54': '#232930', // lines, fields
+    '51,51,52': '#232930',
+    '59,60,62': '#262d34', // link previews
+    '62,64,66': '#262d34',
+  };
+  var BLUES = ['8,102,255', '45,136,255', '29,133,252', '24,119,242'];
+  var BLUE_TEXT = ['#5aa7ff', '#1877f2', '#1d85fc', '#0866ff'];
+
+  function look() {
+    try {
+      return JSON.parse(window.NativeDress.getLook());
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // Both signals are needed; see feed_filter.js.
+  function isFeedPage() {
+    return document.title === 'Facebook' && (location.pathname === '/' || location.pathname === '');
+  }
+
+  // Far down the feed the rows on top may have been unloaded, hence the mark.
+  function feedScroller() {
+    var tabs = document.querySelector('[data-type="vscroller"] > [role="tablist"]');
+    return tabs ? tabs.parentElement : document.querySelector('[data-type="vscroller"][' + SCROLLER + ']');
+  }
+
+  function rgbOf(color) {
+    var m = /^rgba?\((\d+), ?(\d+), ?(\d+)(?:, ?([\d.]+))?\)$/.exec(color || '');
+    return m && (m[4] === undefined || Number(m[4]) === 1) ? m[1] + ',' + m[2] + ',' + m[3] : null;
+  }
+
+  function hexToRgb(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    return [n >> 16, (n >> 8) & 255, n & 255].join(', ');
+  }
+
+  // Rules already turned into ours, by <style> element: they are only ever added to.
+  var seen = new WeakMap();
+  var painted = [];
+  var lastLook = '';
+
+  function repaint(rule, colors) {
+    if (!/^\.(bg-s\d+|otf-\d+)::(before|after)$/.test(rule.selectorText || '')) return null;
+    var out = [];
+    var background = rgbOf(rule.style.backgroundColor);
+    if (SURFACES[background]) out.push('background-color:' + SURFACES[background] + '!important');
+    else if (BLUES.indexOf(background) >= 0) out.push('background-color:' + colors.strong + '!important');
+    // The Like / Comment / Share pills.
+    else if (/^rgba\(255, 255, 255, 0\.09/.test(rule.style.backgroundColor) && rule.style.borderTopLeftRadius === '18px') {
+      out.push('background-color:rgba(' + hexToRgb(colors.accent) + ', 0.14)!important');
+    }
+    var border = rgbOf(rule.style.borderTopColor);
+    if (SURFACES[border]) out.push('border-color:' + SURFACES[border] + '!important');
+    else if (BLUES.indexOf(border) >= 0) out.push('border-color:' + colors.accent + '!important');
+    return out.length ? 'html ' + rule.selectorText + '{' + out.join(';') + '}' : null;
+  }
+
+  function inlineColor(property, hex, value) {
+    // "background-color:" ends in "color:" too, hence what must come before.
+    var forms = [property + ':' + hex, property + ': rgb(' + hexToRgb(hex) + ')'];
+    var selectors = [];
+    forms.forEach(function (form) {
+      ['[style^="' + form + '"]', '[style*=" ' + form + '"]', '[style*=";' + form + '"]'].forEach(function (s) {
+        selectors.push('html ' + s);
+      });
+    });
+    return selectors.join(',') + '{' + property + ':' + value + '!important}';
+  }
+
+  function fixedRules(colors) {
+    var css = BLUE_TEXT.map(function (hex) { return inlineColor('color', hex, colors.accent); });
+    css.push(inlineColor('background-color', '#0866ff', colors.strong));
+    css.push(inlineColor('background-color', '#18191a', '#15191d'));
+    // Badges on stories get their colour through a variable.
+    css.push('html [style*="--nbc:#0866ff"]{--nbc:' + colors.strong + '!important}');
+    css.push('#__ffwPrevPostButton,#__ffwNextPostButton{color:' + colors.accent + '!important}');
+    // Marked rows and the bar's room, only while the bar is there.
+    css.push('html[data-ffw-bar="mine"] [' + ROW + '],html[data-ffw-bar="page"] [' + ROW + ']{display:none!important}');
+    css.push('html[data-ffw-bar="mine"] [' + SCROLLER + '],html[data-ffw-bar="all"] [' + SCROLLER + ']{padding-top:' + BAR_HEIGHT + 'px!important}');
+    return css.join('\n');
+  }
+
+  function sheet() {
+    var el = document.getElementById('ffw-dress-style');
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'ffw-dress-style';
+      (document.head || root).appendChild(el);
+    }
+    return el;
+  }
+
+  function paint(colors) {
+    var fresh = false;
+    var key = colors.accent + colors.strong;
+    if (key !== lastLook) {
+      lastLook = key;
+      seen = new WeakMap();
+      painted = [];
+      fresh = true;
+    }
+    var styles = document.querySelectorAll('style');
+    for (var i = 0; i < styles.length; i++) {
+      var el = styles[i];
+      if (el.id === 'ffw-dress-style' || !el.sheet) continue;
+      var rules;
+      try { rules = el.sheet.cssRules; } catch (e) { continue; }
+      for (var j = seen.get(el) || 0; j < rules.length; j++) {
+        var ours = repaint(rules[j], colors);
+        if (ours) { painted.push(ours); fresh = true; }
+      }
+      seen.set(el, rules.length);
+    }
+    var target = sheet();
+    if (fresh || !target.textContent) target.textContent = fixedRules(colors) + '\n' + painted.join('\n');
+  }
+
+  function mark(row) {
+    if (row && !row.hasAttribute(ROW)) row.setAttribute(ROW, '1');
+  }
+
+  // Everything Facebook puts over the first post, except what isn't recognised.
+  function markRows(scroller, hideTop) {
+    var rows = scroller.children;
+    var tabsAt = -1;
+    for (var i = 0; i < rows.length; i++) {
+      // In case the page puts a post where one of these rows was.
+      if (rows[i].hasAttribute(ROW) && rows[i].querySelector('[data-tracking-duration-id]')) rows[i].removeAttribute(ROW);
+      if (tabsAt < 0 && rows[i].getAttribute('role') === 'tablist') tabsAt = i;
+    }
+    if (tabsAt < 0) return;
+    // nav_bar_watchdog.js forces this row visible, which would win over our rule.
+    rows[tabsAt].style.removeProperty('display');
+    mark(rows[tabsAt]);
+    var logo = rows[tabsAt - 1];
+    if (logo && logo.querySelector('[role="button"]') && !logo.querySelector('[data-tracking-duration-id]')) mark(logo);
+    for (var j = tabsAt + 1; j < rows.length && j < tabsAt + 8; j++) {
+      var row = rows[j];
+      if (row.querySelector('[data-tracking-duration-id]')) break;
+      var composer = !!row.querySelector('[aria-label^="What\'s on your mind"],[aria-label^="Τι σκέφτ"]');
+      var stories = !!row.querySelector('.hscroller') &&
+        !!row.querySelector('[aria-label*="story" i],[aria-label*="ιστορί" i]');
+      if (!composer && !stories) continue;
+      if (hideTop) mark(row);
+      else row.removeAttribute(ROW);
+    }
+  }
+
+  // "notifications, 3 new, 5 of 6": the number Facebook has on its own tab.
+  function unread() {
+    var tabs = document.querySelectorAll('[role="tab"][aria-label]');
+    for (var i = 0; i < tabs.length; i++) {
+      var m = /^notifications, ([\d,.]+)\+? new/i.exec(tabs[i].getAttribute('aria-label'));
+      if (m) return Number(m[1].replace(/[,.]/g, '')) || 0;
+    }
+    return 0;
+  }
+
+  // Opening a photo, a menu or a post can leave title and address as they were, with the
+  // feed still there underneath: the bar must not lie over those.
+  // Only what can be tapped is found by elementFromPoint, the rest gives the body, so a few
+  // points are tried and no answer leaves things as they were.
+  var onTop = true;
+
+  function feedOnTop(scroller) {
+    for (var part = 0.5; part < 1; part += 0.1) {
+      var ys = [part, 1 - part];
+      for (var i = 0; i < ys.length; i++) {
+        var at = document.elementFromPoint(window.innerWidth / 2, window.innerHeight * ys[i]);
+        if (!at || at === document.body || at === root || at.id === 'screen-root') continue;
+        if (at.id.indexOf('__ffw') === 0) continue;
+        onTop = scroller.contains(at) || at.contains(scroller);
+        return onTop;
+      }
+    }
+    return onTop;
+  }
+
+  var lastReport = '';
+
+  function report(state) {
+    var text = JSON.stringify(state);
+    if (text === lastReport) return;
+    lastReport = text;
+    try { window.NativeDress.report(text); } catch (e) { /* not in the app */ }
+  }
+
+  // How much of Facebook's own top shows: "mine" none of it, "all" everything, under the
+  // app's bar, "page" none, with the app's bar beside the page and not over it.
+  function setBar(value) {
+    if (root.getAttribute('data-ffw-bar') === value) return;
+    if (value) root.setAttribute('data-ffw-bar', value);
+    else root.removeAttribute('data-ffw-bar');
+    if (window.__ffwRefreshTabs) window.__ffwRefreshTabs();
+  }
+
+  // Never on top since the page loaded: this isn't the page this was written for, and
+  // Facebook's own rows must not stay hidden with no bar in their place.
+  var wasOnTop = false;
+  var since = Date.now();
+
+  function undress() {
+    setBar(null);
+    var el = document.getElementById('ffw-dress-style');
+    if (el) el.remove();
+    lastLook = '';
+  }
+
+  function dress() {
+    var colors = look();
+    if (!colors || !colors.on) {
+      undress();
+      report({ feed: false, dark: !!document.querySelector('.dark-mode'), unread: 0 });
+      return;
+    }
+    paint(colors);
+    if (!colors.bar) {
+      var page = feedScroller();
+      if (page) markRows(page, false);
+      setBar(page ? 'page' : null);
+      report({ feed: false, dark: !!document.querySelector('.dark-mode'), unread: 0 });
+      return;
+    }
+    var scroller = isFeedPage() ? feedScroller() : null;
+    var shown = !!scroller && feedOnTop(scroller);
+    if (shown) wasOnTop = true;
+    if (scroller && (wasOnTop || Date.now() - since < 5000)) {
+      if (!scroller.hasAttribute(SCROLLER)) scroller.setAttribute(SCROLLER, '1');
+      if (colors.mine) markRows(scroller, colors.hideTop);
+      setBar(colors.mine ? 'mine' : 'all');
+    } else {
+      setBar(null);
+    }
+    window.__ffwFeedShown = shown;
+    report({
+      feed: window.__ffwFeedShown,
+      dark: !!document.querySelector('.dark-mode'),
+      unread: unread(),
+    });
+  }
+
+  function safely() {
+    try {
+      dress();
+    } catch (e) {
+      // Half a dress is worse than none.
+      try { undress(); report({ feed: false, dark: true, unread: 0 }); } catch (e2) { /* nothing left to do */ }
+    }
+  }
+
+  window.__ffwDress = safely;
+  safely();
+
+  var timer = null;
+  new MutationObserver(function () {
+    if (timer) return;
+    timer = setTimeout(function () { timer = null; safely(); }, 100);
+  }).observe(root, { childList: true, subtree: true });
+
+  // Opening and leaving a post changes the title and address, which isn't a mutation
+  // that can be told apart; the other scripts look at the same pace.
+  setInterval(safely, 500);
+})();

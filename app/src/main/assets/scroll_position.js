@@ -1,7 +1,7 @@
 // Scroll-position persistence (Feature 2). Injected alongside feed_filter.js on every
 // page load. Saves the feed's scroll offset as the user scrolls, then restores it once
 // on the next load — covering the process death Android can trigger on app switching,
-// which WebView.saveState()/restoreState() (wired in MainActivity) doesn't reliably
+// which WebView.saveState()/restoreState() (wired in FeedActivity) doesn't reliably
 // cover for a lazy-loaded, infinitely-scrolling page like this one.
 //
 // No 100% guarantee (an OS-level limitation, not something JS can work around): if the

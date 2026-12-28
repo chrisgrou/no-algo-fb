@@ -60,7 +60,7 @@
       });
   }
 
-  // Called from MainActivity's setDownloadListener, for a blob:/data: download that
+  // Called from FeedActivity's setDownloadListener, for a blob:/data: download that
   // somehow got past the click interceptor below.
   window.__ffwResolveImageForSave = resolveAndSend;
 

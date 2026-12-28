@@ -9,7 +9,7 @@ private const val KEY_SCROLL_Y = "scroll_y"
 /**
  * Persists the feed's scroll position (Feature 2) so it survives the process death
  * Android can trigger on app switching. WebView.saveState()/restoreState() (already
- * wired in MainActivity) covers navigation history, but not reliably the visual
+ * wired in FeedActivity) covers navigation history, but not reliably the visual
  * scroll offset on a lazy-loaded, infinitely-scrolling page like this one — content
  * below the fold may not even exist in the DOM yet when the WebView is recreated.
  *

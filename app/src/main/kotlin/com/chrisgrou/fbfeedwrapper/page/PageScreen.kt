@@ -1,0 +1,201 @@
+package com.chrisgrou.fbfeedwrapper.page
+
+import android.annotation.SuppressLint
+import android.net.Uri
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebView
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.chrisgrou.fbfeedwrapper.FbWebViewClient
+import com.chrisgrou.fbfeedwrapper.PAGE_ASSETS
+import com.chrisgrou.fbfeedwrapper.dress.BarHeight
+import com.chrisgrou.fbfeedwrapper.dress.DressBridge
+import com.chrisgrou.fbfeedwrapper.dress.DressPreferences
+import com.chrisgrou.fbfeedwrapper.dress.bar
+import com.chrisgrou.fbfeedwrapper.media.MediaBridge
+import com.chrisgrou.fbfeedwrapper.settings.FeedDisplayPreferences
+
+private const val NOTIFICATIONS_URL = "https://m.facebook.com/notifications"
+private const val SEARCH_URL_PREFIX = "https://m.facebook.com/search/top/?q="
+
+enum class PageKind { Notifications, Search }
+
+/**
+ * A page of Facebook's beside the feed, opened by the user and closed for good on the way
+ * back. In a WebView of its own, so that the feed stays where it was.
+ */
+@Composable
+fun PageScreen(
+    kind: PageKind,
+    onClose: () -> Unit,
+    dressPreferences: DressPreferences,
+    displayPreferences: FeedDisplayPreferences,
+    onSaveImage: (String) -> Unit,
+    onSaveImageDataUrl: (String) -> Unit,
+    onImageResolveFailed: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    var webView by remember { mutableStateOf<WebView?>(null) }
+
+    fun open(url: String) {
+        val view = webView ?: createPage(
+            context,
+            DressBridge(dressPreferences, displayPreferences, bar = false),
+            displayPreferences,
+            MediaBridge(onSaveImage, onSaveImageDataUrl, onImageResolveFailed),
+        ).also { webView = it }
+        view.loadUrl(url)
+    }
+
+    LaunchedEffect(Unit) { if (kind == PageKind.Notifications) open(NOTIFICATIONS_URL) }
+
+    webView?.let { view -> KeepWithActivity(view) }
+
+    val back = { if (webView?.canGoBack() == true) webView?.goBack() else onClose() }
+    BackHandler { back() }
+
+    Column(Modifier.fillMaxSize()) {
+        when (kind) {
+            PageKind.Notifications -> PageBar(onBack = { back() }, onClose = onClose) {
+                Text("Ειδοποιήσεις", style = MaterialTheme.typography.titleLarge)
+            }
+            PageKind.Search -> SearchBar(
+                onBack = { back() },
+                onClose = onClose,
+                onSearch = { open(SEARCH_URL_PREFIX + Uri.encode(it)) },
+            )
+        }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            webView?.let { view ->
+                AndroidView(factory = { view }, modifier = Modifier.fillMaxSize().clipToBounds())
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SearchBar(onBack: () -> Unit, onClose: () -> Unit, onSearch: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val colors = MaterialTheme.colorScheme
+    PageBar(onBack, onClose) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+            if (text.isEmpty()) {
+                Text("Αναζήτηση στο Facebook", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+            }
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                cursorBrush = SolidColor(colors.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        if (text.isNotBlank()) {
+                            focusManager.clearFocus()
+                            onSearch(text.trim())
+                        }
+                    },
+                ),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun PageBar(onBack: () -> Unit, onClose: () -> Unit, title: @Composable () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.bar, contentColor = MaterialTheme.colorScheme.onSurface) {
+        Row(
+            Modifier.fillMaxWidth().height(BarHeight).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "Πίσω") }
+            Box(Modifier.weight(1f).padding(start = 4.dp)) { title() }
+            // Straight to the feed, however deep the page was browsed.
+            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Επιστροφή στο feed") }
+        }
+    }
+}
+
+/** Quiet while the app is away, gone with the screen. */
+@Composable
+private fun KeepWithActivity(view: WebView) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(view, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> view.onPause()
+                Lifecycle.Event.ON_RESUME -> view.onResume()
+                else -> {}
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun createPage(
+    context: android.content.Context,
+    dress: DressBridge,
+    displayPreferences: FeedDisplayPreferences,
+    media: MediaBridge,
+) = WebView(context).apply {
+    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    settings.javaScriptEnabled = true
+    settings.domStorageEnabled = true
+    settings.useWideViewPort = true
+    settings.loadWithOverviewMode = true
+    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+    addJavascriptInterface(dress, "NativeDress")
+    addJavascriptInterface(displayPreferences, "NativeDisplay")
+    addJavascriptInterface(media, "NativeMedia")
+    webViewClient = FbWebViewClient(assets = PAGE_ASSETS)
+}

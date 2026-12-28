@@ -6,11 +6,11 @@
 //   1. Android recreating the Activity (a config change, or process death) — the new
 //      WebView reloads the page from its restored history, which is a fresh feed at
 //      the top. Handled natively: AndroidManifest's widened configChanges, and
-//      MainActivity holding one WebView for the whole Activity instead of building a
+//      FeedActivity holding one WebView for the whole Activity instead of building a
 //      new one every time the feed re-enters composition.
 //   2. Facebook's own JS timers continuing to run while we're backgrounded, so the
 //      feed has already re-fetched itself by the time the user returns. Handled
-//      natively too: MainActivity pauses/resumes the WebView and its timers.
+//      natively too: FeedActivity pauses/resumes the WebView and its timers.
 //   3. Facebook's client noticing the page became visible again and re-rendering the
 //      feed for it. That's this file: never let the page find out it was hidden.
 //

@@ -23,7 +23,7 @@ data class FilterStats(
  *   no setter reachable from JS running on facebook.com's pages.
  * - reportStats(...): write-only from JS's side, lets the script report what it found
  *   so an on-screen debug overlay can show live counts without a desktop devtools
- *   connection (see MainActivity's debug overlay, BuildConfig.DEBUG only).
+ *   connection (see FeedActivity's debug overlay, BuildConfig.DEBUG only).
  */
 class FeedFilterBridge {
 

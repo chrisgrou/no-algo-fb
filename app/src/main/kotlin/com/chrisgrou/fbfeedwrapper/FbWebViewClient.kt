@@ -23,12 +23,16 @@ private val INJECTED_ASSETS = listOf(
     "post_nav.js",
     "bookmarks_nav.js",
     "image_save.js",
+    "dress.js",
 )
+
+/** For a page beside the feed: its looks and the photo saving, nothing about the feed. */
+val PAGE_ASSETS = listOf("feed_display.js", "image_save.js", "dress.js")
 
 /**
  * Injects the resume-guard, feed-filtering (Feature 1), post-history, scroll-position
  * (Feature 2), nav-bar watchdog, tab-visibility, nav-bar override, feed-display,
- * scroll-to-top, post-nav and bookmarks-nav scripts after every page load, keeps
+ * scroll-to-top, post-nav, bookmarks-nav and dressing scripts after every page load, keeps
  * facebook.com navigation inside the WebView, and routes everything else — an article
  * link, a YouTube video, a shared website — out to the user's own browser/app instead.
  * tab_visibility.js
@@ -37,17 +41,24 @@ private val INJECTED_ASSETS = listOf(
  */
 class FbWebViewClient(
     private val onHistoryChanged: (WebView) -> Unit = {},
-    // Off for a WebView that only wants the link routing below.
-    private val injectAssets: Boolean = true,
+    private val assets: List<String> = INJECTED_ASSETS,
 ) : WebViewClient() {
+
+    // The looks don't wait for the whole page, or Facebook's own bars would show first.
+    override fun onPageCommitVisible(view: WebView, url: String?) {
+        super.onPageCommitVisible(view, url)
+        inject(view, "dress.js")
+    }
 
     override fun onPageFinished(view: WebView, url: String?) {
         super.onPageFinished(view, url)
-        for (asset in if (injectAssets) INJECTED_ASSETS else emptyList()) {
-            val script = view.context.assets.open(asset).bufferedReader().use { it.readText() }
-            view.evaluateJavascript(script, null)
-        }
+        assets.forEach { inject(view, it) }
         onHistoryChanged(view)
+    }
+
+    private fun inject(view: WebView, asset: String) {
+        val script = view.context.assets.open(asset).bufferedReader().use { it.readText() }
+        view.evaluateJavascript(script, null)
     }
 
     // Facebook navigates within m.facebook.com mostly via pushState (opening a post,

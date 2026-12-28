@@ -17,6 +17,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,10 +32,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,15 +51,22 @@ import com.chrisgrou.fbfeedwrapper.debug.DUMP_FILTER_REPORT_JS
 import com.chrisgrou.fbfeedwrapper.debug.DUMP_NAV_REPORT_JS
 import com.chrisgrou.fbfeedwrapper.debug.DUMP_VIEWPORT_HTML_JS
 import com.chrisgrou.fbfeedwrapper.debug.shareHtmlDump
+import com.chrisgrou.fbfeedwrapper.dress.AppearanceScreen
+import com.chrisgrou.fbfeedwrapper.dress.DressBridge
+import com.chrisgrou.fbfeedwrapper.dress.DressPreferences
+import com.chrisgrou.fbfeedwrapper.dress.FeedTopBar
+import com.chrisgrou.fbfeedwrapper.dress.SaneBookTheme
+import com.chrisgrou.fbfeedwrapper.dress.SystemBars
+import com.chrisgrou.fbfeedwrapper.dress.rememberBarShown
+import com.chrisgrou.fbfeedwrapper.dress.showIcon
 import com.chrisgrou.fbfeedwrapper.filter.FeedFilterBridge
 import com.chrisgrou.fbfeedwrapper.history.HistoryScreen
 import com.chrisgrou.fbfeedwrapper.history.PostHistoryPreferences
 import com.chrisgrou.fbfeedwrapper.media.MediaBridge
 import com.chrisgrou.fbfeedwrapper.media.MediaDownloader
 import com.chrisgrou.fbfeedwrapper.nav.NavigationBridge
-import com.chrisgrou.fbfeedwrapper.nativefeed.NativeFeedController
-import com.chrisgrou.fbfeedwrapper.nativefeed.NativeFeedScreen
-import com.chrisgrou.fbfeedwrapper.nativefeed.PostWebScreen
+import com.chrisgrou.fbfeedwrapper.page.PageKind
+import com.chrisgrou.fbfeedwrapper.page.PageScreen
 import com.chrisgrou.fbfeedwrapper.scroll.ScrollPositionBridge
 import com.chrisgrou.fbfeedwrapper.settings.AllowedSourcesScreen
 import com.chrisgrou.fbfeedwrapper.settings.DebugScreen
@@ -84,13 +94,14 @@ private const val REFRESH_DISPLAY_JS = "window.__ffwRefreshDisplay && window.__f
 private const val REFRESH_TABS_JS = "window.__ffwRefreshTabs && window.__ffwRefreshTabs();"
 private const val REFRESH_SCROLL_TOP_JS = "window.__ffwRefreshScrollTop && window.__ffwRefreshScrollTop();"
 private const val REFRESH_POST_NAV_JS = "window.__ffwRefreshPostNav && window.__ffwRefreshPostNav();"
+private const val REFRESH_DRESS_JS = "window.__ffwDress && window.__ffwDress();"
 private const val CAPTURE_HISTORY_JS = "window.__ffwCaptureHistory && window.__ffwCaptureHistory();"
 private const val SEARCH_URL_PREFIX = "https://m.facebook.com/search/top/?q="
 
-// See MainActivity.isRecentDuplicateSave.
+// See FeedActivity.isRecentDuplicateSave.
 private const val DUPLICATE_SAVE_WINDOW_MS = 15_000L
 
-class MainActivity : ComponentActivity() {
+class FeedActivity : ComponentActivity() {
 
     private var webView: WebView? = null
     private var restoredState: Bundle? = null
@@ -182,6 +193,13 @@ class MainActivity : ComponentActivity() {
         webView?.resumeTimers()
     }
 
+    // Not while the app is on screen: some phones close it when the launcher entry it was
+    // opened from is swapped for another.
+    override fun onStop() {
+        super.onStop()
+        showIcon(this, DressPreferences(this).accent.value)
+    }
+
     // The WebView now outlives every composition (see App()), so nothing else would
     // ever release it — and it holds the whole rendered feed plus its JS heap.
     override fun onDestroy() {
@@ -238,7 +256,7 @@ class MainActivity : ComponentActivity() {
     private fun saveImage(url: String) = withStoragePermission {
         if (isRecentDuplicateSave(url)) return@withStoragePermission
         Toast.makeText(this, "Αποθήκευση εικόνας...", Toast.LENGTH_SHORT).show()
-        activityScope.launch { reportSaveResult(MediaDownloader.saveImage(this@MainActivity, url)) }
+        activityScope.launch { reportSaveResult(MediaDownloader.saveImage(this@FeedActivity, url)) }
     }
 
     // The blob:/data: counterpart: image_save.js resolves those inside the page's own
@@ -248,7 +266,7 @@ class MainActivity : ComponentActivity() {
     private fun saveImageDataUrl(dataUrl: String) = withStoragePermission {
         if (isRecentDuplicateSave("data:${dataUrl.length}:${dataUrl.hashCode()}")) return@withStoragePermission
         Toast.makeText(this, "Αποθήκευση εικόνας...", Toast.LENGTH_SHORT).show()
-        activityScope.launch { reportSaveResult(MediaDownloader.saveImageDataUrl(this@MainActivity, dataUrl)) }
+        activityScope.launch { reportSaveResult(MediaDownloader.saveImageDataUrl(this@FeedActivity, dataUrl)) }
     }
 
     // A blob:/data: resolve that failed inside the page's own JS — see
@@ -302,7 +320,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { Feed, Settings, Sync, AllowedSources, Debug, TabIcons, Enhancements, History, NativeFeed, NativePost }
+private enum class Screen { Feed, Settings, Sync, AllowedSources, Debug, TabIcons, Enhancements, History, Appearance, Page }
 
 @Composable
 private fun App(
@@ -326,6 +344,9 @@ private fun App(
     val displayPreferences = remember { FeedDisplayPreferences(context) }
     val tabPreferences = remember { TabPreferences(context) }
     val historyPreferences = remember { PostHistoryPreferences(context) }
+
+    val dressPreferences = remember { DressPreferences(context) }
+    val dressBridge = remember { DressBridge(dressPreferences, displayPreferences, bar = true) }
 
     val filterBridge = remember { FeedFilterBridge() }
     val scrollBridge = remember { ScrollPositionBridge(context) }
@@ -359,6 +380,7 @@ private fun App(
             navBridge = navBridge,
             debugToggles = debugToggles,
             displayPreferences = displayPreferences,
+            dressBridge = dressBridge,
             tabPreferences = tabPreferences,
             historyPreferences = historyPreferences,
             onHistoryChanged = { canGoBack = it.canGoBack() },
@@ -371,7 +393,7 @@ private fun App(
     LaunchedEffect(webView) { onWebViewCreated(webView) }
 
     // Handles a Facebook link tapped while the app was already running (singleTask
-    // hands MainActivity.onNewIntent the new intent instead of recreating anything —
+    // hands FeedActivity.onNewIntent the new intent instead of recreating anything —
     // see there). A cold start's own first URL is startUrl above, loaded once by
     // createFeedWebView itself; this is only for every load after that.
     LaunchedEffect(pendingExternalUrl) {
@@ -381,89 +403,102 @@ private fun App(
         onPendingExternalUrlHandled()
     }
 
-    // Created only once the new feed is actually opened, so the classic one can't be
-    // affected by anything in it.
-    var nativeFeed by remember { mutableStateOf<NativeFeedController?>(null) }
-    var nativePostUrl by remember { mutableStateOf("") }
-    DisposableEffect(Unit) { onDispose { nativeFeed?.destroy() } }
+    var page by remember { mutableStateOf(PageKind.Notifications) }
+    // Facebook's number as it was when the notifications were last opened. The feed's own
+    // page doesn't hear that they were seen on the other one.
+    var seenUnread by remember { mutableIntStateOf(0) }
+    val dressState by dressBridge.state.collectAsState()
+    LaunchedEffect(dressState.unread) { if (dressState.unread < seenUnread) seenUnread = 0 }
 
-    when (screen) {
-        Screen.NativeFeed -> nativeFeed?.let { controller ->
-            NativeFeedScreen(
-                controller = controller,
-                settingsViewModel = settingsViewModel,
+    val dressed by dressPreferences.on.collectAsState()
+    val accent by dressPreferences.accent.collectAsState()
+    val dark by dressPreferences.dark.collectAsState()
+
+    SaneBookTheme(dark = dressed && dark, accent = accent) {
+        SystemBars(dressed)
+        when (screen) {
+            Screen.Page -> PageScreen(
+                kind = page,
+                onClose = { screen = Screen.Feed },
+                dressPreferences = dressPreferences,
                 displayPreferences = displayPreferences,
-                onOpenPost = { url ->
-                    nativePostUrl = url
-                    screen = Screen.NativePost
-                },
-                onOpenClassic = { screen = Screen.Feed },
                 onSaveImage = onSaveImage,
+                onSaveImageDataUrl = onSaveImageDataUrl,
+                onImageResolveFailed = onImageResolveFailed,
+            )
+            Screen.Appearance -> AppearanceScreen(
+                onBack = { screen = Screen.Settings },
+                preferences = dressPreferences,
+            )
+            Screen.Feed -> FbWebViewScreen(
+                webView = webView,
+                canGoBack = canGoBack,
+                isBaseFeed = isBaseFeed,
+                onDebugDump = onDebugDump,
+                settingsViewModel = settingsViewModel,
+                filterBridge = filterBridge,
+                debugToggles = debugToggles,
+                displayPreferences = displayPreferences,
+                dressPreferences = dressPreferences,
+                dressBridge = dressBridge,
+                unread = dressState.unread - seenUnread,
+                onOpenPage = { kind ->
+                    if (kind == PageKind.Notifications) seenUnread = dressState.unread
+                    page = kind
+                    screen = Screen.Page
+                },
+                onOpenSettings = { screen = Screen.Settings },
+                tabPreferences = tabPreferences,
+            )
+            Screen.Settings -> SettingsScreen(
+                onBack = { screen = Screen.Feed },
+                onOpenAppearance = { screen = Screen.Appearance },
+                onOpenEnhancements = { screen = Screen.Enhancements },
+                onOpenDebug = { screen = Screen.Debug },
+                updateViewModel = updateViewModel,
+            )
+            Screen.Sync -> SourceSyncScreen(
+                existing = settingsViewModel.allowedPages.collectAsState().value,
+                onCancel = { screen = Screen.AllowedSources },
+                onConfirm = { names ->
+                    settingsViewModel.addPages(names)
+                    screen = Screen.AllowedSources
+                },
+            )
+            Screen.AllowedSources -> AllowedSourcesScreen(
+                onBack = { screen = Screen.Enhancements },
+                onOpenSync = { screen = Screen.Sync },
+                displayPreferences = displayPreferences,
+                settingsViewModel = settingsViewModel,
+            )
+            Screen.Debug -> DebugScreen(
+                onBack = { screen = Screen.Settings },
+                onOpenTabIcons = { screen = Screen.TabIcons },
+                debugToggles = debugToggles,
+            )
+            Screen.TabIcons -> TabIconsScreen(
+                onBack = { screen = Screen.Debug },
+                tabPreferences = tabPreferences,
+            )
+            Screen.Enhancements -> EnhancementsScreen(
+                onBack = { screen = Screen.Settings },
+                onOpenAllowedSources = { screen = Screen.AllowedSources },
+                onOpenHistory = { screen = Screen.History },
+                displayPreferences = displayPreferences,
+            )
+            Screen.History -> HistoryScreen(
+                onBack = { screen = Screen.Enhancements },
+                historyPreferences = historyPreferences,
+                // No real permalink is ever available (see PostHistoryPreferences' own
+                // comment on why) — a Facebook search for the source's name is the closest
+                // this can get the user back, so this leaves Settings and drops straight
+                // into the feed screen showing that search's results.
+                onOpenSearch = { query ->
+                    webView.loadUrl(SEARCH_URL_PREFIX + Uri.encode(query))
+                    screen = Screen.Feed
+                },
             )
         }
-        Screen.NativePost -> PostWebScreen(url = nativePostUrl, onBack = { screen = Screen.NativeFeed })
-        Screen.Feed -> FbWebViewScreen(
-            webView = webView,
-            canGoBack = canGoBack,
-            isBaseFeed = isBaseFeed,
-            onDebugDump = onDebugDump,
-            settingsViewModel = settingsViewModel,
-            filterBridge = filterBridge,
-            debugToggles = debugToggles,
-            displayPreferences = displayPreferences,
-            tabPreferences = tabPreferences,
-        )
-        Screen.Settings -> SettingsScreen(
-            onBack = { screen = Screen.Feed },
-            onOpenNativeFeed = {
-                if (nativeFeed == null) nativeFeed = NativeFeedController(context)
-                screen = Screen.NativeFeed
-            },
-            onOpenEnhancements = { screen = Screen.Enhancements },
-            onOpenDebug = { screen = Screen.Debug },
-            updateViewModel = updateViewModel,
-        )
-        Screen.Sync -> SourceSyncScreen(
-            existing = settingsViewModel.allowedPages.collectAsState().value,
-            onCancel = { screen = Screen.AllowedSources },
-            onConfirm = { names ->
-                settingsViewModel.addPages(names)
-                screen = Screen.AllowedSources
-            },
-        )
-        Screen.AllowedSources -> AllowedSourcesScreen(
-            onBack = { screen = Screen.Enhancements },
-            onOpenSync = { screen = Screen.Sync },
-            displayPreferences = displayPreferences,
-            settingsViewModel = settingsViewModel,
-        )
-        Screen.Debug -> DebugScreen(
-            onBack = { screen = Screen.Settings },
-            onOpenTabIcons = { screen = Screen.TabIcons },
-            debugToggles = debugToggles,
-        )
-        Screen.TabIcons -> TabIconsScreen(
-            onBack = { screen = Screen.Debug },
-            tabPreferences = tabPreferences,
-        )
-        Screen.Enhancements -> EnhancementsScreen(
-            onBack = { screen = Screen.Settings },
-            onOpenAllowedSources = { screen = Screen.AllowedSources },
-            onOpenHistory = { screen = Screen.History },
-            displayPreferences = displayPreferences,
-        )
-        Screen.History -> HistoryScreen(
-            onBack = { screen = Screen.Enhancements },
-            historyPreferences = historyPreferences,
-            // No real permalink is ever available (see PostHistoryPreferences' own
-            // comment on why) — a Facebook search for the source's name is the closest
-            // this can get the user back, so this leaves Settings and drops straight
-            // into the feed screen showing that search's results.
-            onOpenSearch = { query ->
-                webView.loadUrl(SEARCH_URL_PREFIX + Uri.encode(query))
-                screen = Screen.Feed
-            },
-        )
     }
 }
 
@@ -481,6 +516,7 @@ private fun createFeedWebView(
     navBridge: NavigationBridge,
     debugToggles: DebugToggles,
     displayPreferences: FeedDisplayPreferences,
+    dressBridge: DressBridge,
     tabPreferences: TabPreferences,
     historyPreferences: PostHistoryPreferences,
     onHistoryChanged: (WebView) -> Unit,
@@ -518,6 +554,7 @@ private fun createFeedWebView(
         addJavascriptInterface(debugToggles, "NativeFlags")
         addJavascriptInterface(navBridge, "NativeNav")
         addJavascriptInterface(displayPreferences, "NativeDisplay")
+        addJavascriptInterface(dressBridge, "NativeDress")
         addJavascriptInterface(tabPreferences, "NativeTabs")
         addJavascriptInterface(historyPreferences, "NativeHistory")
         webViewClient = FbWebViewClient(onHistoryChanged = onHistoryChanged)
@@ -606,6 +643,11 @@ private fun FbWebViewScreen(
     filterBridge: FeedFilterBridge,
     debugToggles: DebugToggles,
     displayPreferences: FeedDisplayPreferences,
+    dressPreferences: DressPreferences,
+    dressBridge: DressBridge,
+    unread: Int,
+    onOpenPage: (PageKind) -> Unit,
+    onOpenSettings: () -> Unit,
     tabPreferences: TabPreferences,
 ) {
     val allowedPages by settingsViewModel.allowedPages.collectAsState()
@@ -623,12 +665,23 @@ private fun FbWebViewScreen(
     val hiddenTabs by tabPreferences.hiddenTabs.collectAsState()
     val tabOrder by tabPreferences.tabOrder.collectAsState()
     val topBarModEnabled by debugToggles.topBarModEnabled.collectAsState()
+    val dressed by dressPreferences.on.collectAsState()
+    val accent by dressPreferences.accent.collectAsState()
+    val hideTop by dressPreferences.hideTop.collectAsState()
+    val dressState by dressBridge.state.collectAsState()
+    val barShown by rememberBarShown(webView)
 
     // Re-applies the filter in the already-loaded page whenever the user edits the
     // allowed-pages list, or flips the feature's own on/off toggle, in Settings.
     LaunchedEffect(allowedPages, filteringEnabled) {
         filterBridge.allowedAuthors = allowedPages
         webView.evaluateJavascript(REFRESH_FILTER_JS, null)
+    }
+
+    // Same for dress.js: its look also depends on whether the page is dark or light, and
+    // on which of the two views is chosen.
+    LaunchedEffect(dressed, accent, hideTop, filteringEnabled, dressState.dark) {
+        webView.evaluateJavascript(REFRESH_DRESS_JS, null)
     }
 
     // Re-applies feed_display.js's hide/show state whenever the user flips a display
@@ -675,6 +728,21 @@ private fun FbWebViewScreen(
             // so unhook it first.
             factory = { webView.also { view -> (view.parent as? ViewGroup)?.removeView(view) } },
         )
+
+        AnimatedVisibility(
+            visible = dressed && dressState.feed && barShown,
+            enter = slideInVertically { -it },
+            exit = slideOutVertically { -it },
+        ) {
+            FeedTopBar(
+                mine = filteringEnabled,
+                onMine = displayPreferences::setFilteringEnabled,
+                unread = unread,
+                onSearch = { onOpenPage(PageKind.Search) },
+                onNotifications = { onOpenPage(PageKind.Notifications) },
+                onSettings = onOpenSettings,
+            )
+        }
 
         // The floating Settings icon moved out (reachable via nav_override.js's
         // overlay in Facebook's own top tab bar instead — see TabIconsScreen for

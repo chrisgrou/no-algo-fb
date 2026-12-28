@@ -1,0 +1,59 @@
+package com.chrisgrou.fbfeedwrapper.dress
+
+import android.webkit.JavascriptInterface
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import com.chrisgrou.fbfeedwrapper.settings.FeedDisplayPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
+
+/** What dress.js sees of the page. */
+data class DressState(
+    /** The feed is what's on screen: not a post, a photo or a menu over it. */
+    val feed: Boolean = false,
+    val dark: Boolean = true,
+    /** The number on Facebook's own notifications tab. */
+    val unread: Int = 0,
+)
+
+/**
+ * Tells dress.js how to look, and hears from it what the page is.
+ *
+ * [bar] is whether the app's bar lies over the page's top, as it does in the feed.
+ */
+class DressBridge(
+    private val preferences: DressPreferences,
+    private val displayPreferences: FeedDisplayPreferences,
+    private val bar: Boolean,
+) {
+    private val _state = MutableStateFlow(DressState(dark = preferences.dark.value))
+    val state: StateFlow<DressState> = _state.asStateFlow()
+
+    @JavascriptInterface
+    fun getLook(): String {
+        val accent = preferences.accent.value
+        val dark = _state.value.dark
+        return JSONObject()
+            .put("on", preferences.on.value)
+            .put("bar", bar)
+            .put("mine", displayPreferences.filteringEnabled.value)
+            .put("hideTop", preferences.hideTop.value)
+            .put("accent", hex(if (dark) accent.dark else accent.light))
+            // Under white text, so the deep one in either theme.
+            .put("strong", hex(accent.light))
+            .put("onAccent", if (dark) "#101418" else "#ffffff")
+            .toString()
+    }
+
+    @JavascriptInterface
+    fun report(json: String) {
+        val said = runCatching { JSONObject(json) }.getOrNull() ?: return
+        val state = DressState(said.optBoolean("feed"), said.optBoolean("dark", true), said.optInt("unread"))
+        _state.value = state
+        preferences.setDark(state.dark)
+    }
+
+    private fun hex(color: Color) = "#%06x".format(color.toArgb() and 0xFFFFFF)
+}

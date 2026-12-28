@@ -162,7 +162,10 @@
     var slots = [];
     for (var i = 0; i < ordered.length; i++) {
       var t = ordered[i];
-      if (t === SETTINGS_SENTINEL || !hidden[labelOf(t)]) slots.push(t);
+      if (t === SETTINGS_SENTINEL) {
+        // The app's own bar (dress.js) has its settings button.
+        if (!document.documentElement.hasAttribute('data-ffw-bar')) slots.push(t);
+      } else if (!hidden[labelOf(t)]) slots.push(t);
     }
     var tablistRect = tablist.getBoundingClientRect();
     if (!tablistRect.width) return;

@@ -31,7 +31,7 @@ import java.util.Locale
 /**
  * A "what was I looking at" log, not a bookmark list: see PostHistoryPreferences' own
  * comment on why there's no real link to jump straight back to a specific post.
- * MainActivity.onPause() records one entry (the topmost visible post) each time the app
+ * FeedActivity.onPause() records one entry (the topmost visible post) each time the app
  * actually goes to the background; tapping an entry here is the best available recovery
  * — a Facebook search for that source's name — rather than a guaranteed hit.
  */

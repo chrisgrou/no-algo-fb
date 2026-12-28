@@ -35,7 +35,7 @@
     return normalizeName(link.textContent || '') || null;
   }
 
-  // Called natively from MainActivity.onPause(), right before the app actually goes to
+  // Called natively from FeedActivity.onPause(), right before the app actually goes to
   // the background. Picks the topmost post that's both currently on screen (not just
   // in the DOM — the vscroller keeps a lot rendered above and below the viewport) and
   // not filtered out, since a hidden post was never what the user was looking at.

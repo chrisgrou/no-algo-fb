@@ -1,0 +1,91 @@
+package com.chrisgrou.fbfeedwrapper
+
+import android.content.Intent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
+import com.chrisgrou.fbfeedwrapper.dress.Accent
+import com.chrisgrou.fbfeedwrapper.dress.AppearanceScreen
+import com.chrisgrou.fbfeedwrapper.dress.DressBridge
+import com.chrisgrou.fbfeedwrapper.dress.DressPreferences
+import com.chrisgrou.fbfeedwrapper.dress.FeedTopBar
+import com.chrisgrou.fbfeedwrapper.dress.SaneBookTheme
+import com.chrisgrou.fbfeedwrapper.dress.showIcon
+import com.chrisgrou.fbfeedwrapper.page.SearchBar
+import com.chrisgrou.fbfeedwrapper.settings.FeedDisplayPreferences
+import com.chrisgrou.fbfeedwrapper.settings.SettingsScreen
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Pictures of the app's own screens, which CI attaches to the "screenshots" release, and
+ *  what can be checked of the rest without Facebook. */
+@OptIn(ExperimentalRoborazziApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w443dp-h900dp-420dpi")
+class ScreenshotTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val app = RuntimeEnvironment.getApplication()
+
+    private fun shoot(name: String, dark: Boolean, accent: Accent, content: @Composable () -> Unit) {
+        compose.setContent { SaneBookTheme(dark, accent) { Surface(Modifier.fillMaxSize()) { content() } } }
+        compose.waitForIdle()
+        captureScreenRoboImage("build/shots/$name.png")
+    }
+
+    @Composable
+    private fun Bars() = Column {
+        FeedTopBar(mine = true, onMine = {}, unread = 3, onSearch = {}, onNotifications = {}, onSettings = {})
+        FeedTopBar(mine = false, onMine = {}, unread = 0, onSearch = {}, onNotifications = {}, onSettings = {})
+        SearchBar(onBack = {}, onClose = {}, onSearch = {})
+    }
+
+    @Test fun barsDark() = shoot("bars-dark", true, Accent.Blue) { Bars() }
+
+    @Test fun barsLight() = shoot("bars-light", false, Accent.Purple) { Bars() }
+
+    @Test fun appearance() = shoot("appearance", true, Accent.Blue) { AppearanceScreen({}, DressPreferences(app)) }
+
+    @Test fun settings() = shoot("settings", true, Accent.Blue) { SettingsScreen({}, {}, {}, {}) }
+
+    @Test
+    fun look() {
+        val dress = DressPreferences(app)
+        val bridge = DressBridge(dress, FeedDisplayPreferences(app), bar = true)
+        dress.setAccent(Accent.Purple)
+        bridge.report("""{"feed":true,"dark":true,"unread":4}""")
+        val look = JSONObject(bridge.getLook())
+        assertEquals("#c5aef0", look.getString("accent"))
+        assertEquals("#6b4fa0", look.getString("strong"))
+        assertEquals(4, bridge.state.value.unread)
+    }
+
+    @Test
+    fun oneIcon() {
+        fun icons() = app.packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(app.packageName),
+            0,
+        ).map { it.activityInfo.name.substringAfterLast('.') }
+        // The name shortcuts made with earlier versions point to.
+        assertEquals(listOf("MainActivity"), icons())
+        showIcon(app, Accent.Red)
+        assertEquals(listOf("IconRed"), icons())
+        showIcon(app, Accent.Blue)
+        assertEquals(listOf("MainActivity"), icons())
+    }
+}

@@ -29,6 +29,8 @@
     var tl = tablist();
     if (!tl) return;
     if (window.scrollY > TOP_THRESHOLD) return;
+    // Out of the way on purpose: the app has its own bar there (dress.js).
+    if (document.documentElement.getAttribute('data-ffw-bar') === 'mine') return;
     var rect = tl.getBoundingClientRect();
     if (rect.height > 0) return;
     tl.style.setProperty('display', 'flex', 'important');

@@ -20,8 +20,8 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.DynamicFeed
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tab
@@ -73,7 +73,7 @@ import com.chrisgrou.fbfeedwrapper.update.UpdateViewModel
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
-    onOpenNativeFeed: () -> Unit,
+    onOpenAppearance: () -> Unit,
     onOpenEnhancements: () -> Unit,
     onOpenDebug: () -> Unit,
     updateViewModel: UpdateViewModel = viewModel(),
@@ -100,11 +100,11 @@ fun SettingsScreen(
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
             item {
                 ListItem(
-                    headlineContent = { Text("Νέο feed (δοκιμαστικό)") },
-                    supportingContent = { Text("Δικό μας UI, σε χρονολογική σειρά. Το κλασικό feed μένει όπως είναι") },
-                    leadingContent = { Icon(Icons.Filled.DynamicFeed, contentDescription = null) },
+                    headlineContent = { Text("Εμφάνιση") },
+                    supportingContent = { Text("Μπάρα, χρώμα, εικονίδιο, stories") },
+                    leadingContent = { Icon(Icons.Filled.Palette, contentDescription = null) },
                     trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenNativeFeed),
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenAppearance),
                 )
                 ListItem(
                     headlineContent = { Text("Βελτιώσεις") },
