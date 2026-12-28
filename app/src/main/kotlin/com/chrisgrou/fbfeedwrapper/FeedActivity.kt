@@ -418,7 +418,9 @@ private fun App(
     // loaded posts and all — across both.
     // Not with a link to open, nor without the look, which is what tells where the page is.
     val startsLatest = remember {
-        startUrl == FEED_URL && dressPreferences.on.value && displayPreferences.start.value == FeedView.Latest
+        (startUrl == FEED_URL && dressPreferences.on.value && displayPreferences.start.value == FeedView.Latest)
+            // The bar says so from the start, and not the home view until the page is there.
+            .also { if (it) displayPreferences.setView(FeedView.Latest) }
     }
     val webView = remember {
         createFeedWebView(
