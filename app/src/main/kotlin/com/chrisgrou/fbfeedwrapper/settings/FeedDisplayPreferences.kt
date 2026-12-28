@@ -14,6 +14,8 @@ private const val KEY_FILTER_LATEST = "filter_latest"
 private const val KEY_SHOW_SCROLL_TOP = "show_scroll_top_button"
 private const val KEY_START = "start_view"
 private const val KEY_OWN_PLAYER = "own_player"
+private const val KEY_COMMENT_SORT_AUTO = "comment_sort_auto"
+private const val KEY_COMMENT_SORT = "comment_sort"
 private const val KEY_BUTTON_SIZE = "floating_button_size"
 const val MIN_BUTTON_SIZE = 44
 const val MAX_BUTTON_SIZE = 88
@@ -42,6 +44,9 @@ enum class Hideable(
     Stories("hide_stories", "Stories", "Η σειρά στην κορυφή", listOf(FeedView.Mine, FeedView.All)),
     Composer("hide_composer", "Νέα δημοσίευση", "Το «What's on your mind»", listOf(FeedView.Mine, FeedView.All)),
 }
+
+/** The orders of comments that comment_sort.js can ask Facebook for, by these names. */
+enum class CommentSort(val label: String) { All("Όλα"), Newest("Νεότερα") }
 
 /**
  * Which view of the feed is on, and what each of them shows (Settings → Βελτιώσεις). The
@@ -79,6 +84,15 @@ class FeedDisplayPreferences(context: Context) {
 
     private val _ownPlayer = MutableStateFlow(prefs.getBoolean(KEY_OWN_PLAYER, true))
     val ownPlayer: StateFlow<Boolean> = _ownPlayer.asStateFlow()
+
+    /** Whether every post's comments are put in the order of [commentSort] by themselves. */
+    private val _commentSortAuto = MutableStateFlow(prefs.getBoolean(KEY_COMMENT_SORT_AUTO, false))
+    val commentSortAuto: StateFlow<Boolean> = _commentSortAuto.asStateFlow()
+
+    private val _commentSort = MutableStateFlow(
+        CommentSort.entries.find { it.name == prefs.getString(KEY_COMMENT_SORT, null) } ?: CommentSort.All,
+    )
+    val commentSort: StateFlow<CommentSort> = _commentSort.asStateFlow()
 
     private val _buttonSize = MutableStateFlow(prefs.getInt(KEY_BUTTON_SIZE, DEFAULT_BUTTON_SIZE))
     val buttonSize: StateFlow<Int> = _buttonSize.asStateFlow()
@@ -133,6 +147,16 @@ class FeedDisplayPreferences(context: Context) {
         _ownPlayer.value = enabled
     }
 
+    fun setCommentSortAuto(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_COMMENT_SORT_AUTO, enabled).apply()
+        _commentSortAuto.value = enabled
+    }
+
+    fun setCommentSort(sort: CommentSort) {
+        prefs.edit().putString(KEY_COMMENT_SORT, sort.name).apply()
+        _commentSort.value = sort
+    }
+
     fun setButtonSize(size: Int) {
         val clamped = size.coerceIn(MIN_BUTTON_SIZE, MAX_BUTTON_SIZE)
         prefs.edit().putInt(KEY_BUTTON_SIZE, clamped).apply()
@@ -163,6 +187,10 @@ class FeedDisplayPreferences(context: Context) {
 
     @JavascriptInterface
     fun getOwnPlayer(): Boolean = _ownPlayer.value
+
+    /** The order to ask for unasked, or nothing. */
+    @JavascriptInterface
+    fun getCommentSort(): String = if (_commentSortAuto.value) _commentSort.value.name else ""
 
     @JavascriptInterface
     fun getButtonSize(): Int = _buttonSize.value

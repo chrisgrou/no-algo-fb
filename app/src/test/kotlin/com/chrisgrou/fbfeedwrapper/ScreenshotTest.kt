@@ -97,7 +97,7 @@ class ScreenshotTest {
 
     @Config(qualifiers = "w443dp-h1500dp-420dpi")
     @Test fun enhancements() = shoot("enhancements", true, Accent.Blue) {
-        EnhancementsScreen({}, {}, {}, FeedDisplayPreferences(app).apply { setStart(FeedView.Latest) }, DressPreferences(app), DebugToggles(app))
+        EnhancementsScreen({}, {}, {}, FeedDisplayPreferences(app).apply { setStart(FeedView.Latest); setCommentSortAuto(true) }, DressPreferences(app), DebugToggles(app))
     }
 
     @Test fun sources() = shoot("sources", true, Accent.Blue) {

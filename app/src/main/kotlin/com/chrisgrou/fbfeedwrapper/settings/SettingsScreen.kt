@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -140,6 +141,8 @@ fun EnhancementsScreen(
     val hidden by displayPreferences.hidden.collectAsState()
     val showScrollTopButton by displayPreferences.showScrollTopButton.collectAsState()
     val start by displayPreferences.start.collectAsState()
+    val commentSortAuto by displayPreferences.commentSortAuto.collectAsState()
+    val commentSort by displayPreferences.commentSort.collectAsState()
     val ownPlayer by displayPreferences.ownPlayer.collectAsState()
     val dressed by dressPreferences.on.collectAsState()
     val buttonSize by displayPreferences.buttonSize.collectAsState()
@@ -228,6 +231,26 @@ fun EnhancementsScreen(
                     trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenHistory),
                 )
+                SectionTitle("Σχόλια")
+                ListItem(
+                    headlineContent = { Text("Αυτόματη σειρά") },
+                    supportingContent = {
+                        Text("Σε κάθε ποστ που ανοίγεις, η εφαρμογή πατάει μόνη της το μενού του Facebook. Κλειστό: με τα κουμπιά πάνω από τα σχόλια")
+                    },
+                    trailingContent = { Switch(checked = commentSortAuto, onCheckedChange = displayPreferences::setCommentSortAuto) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (commentSortAuto) {
+                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CommentSort.entries.forEach { sort ->
+                            FilterChip(
+                                selected = sort == commentSort,
+                                onClick = { displayPreferences.setCommentSort(sort) },
+                                label = { Text(sort.label) },
+                            )
+                        }
+                    }
+                }
                 SectionTitle("Βίντεο")
                 ListItem(
                     headlineContent = { Text("Δικός μας player") },

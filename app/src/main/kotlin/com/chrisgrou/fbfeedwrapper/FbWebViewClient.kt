@@ -22,12 +22,13 @@ private val INJECTED_ASSETS = listOf(
     "image_save.js",
     "photo_zoom.js",
     "video_player.js",
+    "comment_sort.js",
     "dress.js",
 )
 
 /** For a page beside the feed: its looks, the photos and the videos, nothing about the feed. */
 val PAGE_ASSETS =
-    listOf("feed_page.js", "feed_display.js", "image_save.js", "photo_zoom.js", "video_player.js", "dress.js")
+    listOf("feed_page.js", "feed_display.js", "image_save.js", "photo_zoom.js", "video_player.js", "comment_sort.js", "dress.js")
 
 /**
  * Injects the resume-guard, feed-filtering (Feature 1), post-history, nav-bar watchdog,
