@@ -118,6 +118,8 @@
     var css = BLUE_TEXT.map(function (hex) { return inlineColor('color', hex, colors.accent); });
     css.push(inlineColor('background-color', '#0866ff', colors.strong));
     css.push(inlineColor('background-color', '#18191a', '#15191d'));
+    // "See more" lies over the end of the text, in the card's own colour.
+    css.push('html .dark-mode .truncatable-text-collapsed .truncatable-text-affordance{background-color:' + SURFACES['36,37,38'] + '!important}');
     // Badges on stories get their colour through a variable.
     css.push('html [style*="--nbc:#0866ff"]{--nbc:' + colors.strong + '!important}');
     // The bar's room, only while the bar is there.
