@@ -199,6 +199,34 @@
     record('note first touch since');
   }, { capture: true, passive: true });
 
+  // A post that was opened once has been seen not to open again: Facebook took the tap (its
+  // data-client-focused-component was on it) and drew the post anew instead. What each tap on
+  // the page was on, what came of it, and the ways back, for the debug dump. Only noted.
+  function screen() {
+    var screens = document.querySelectorAll('[data-mcomponent="MScreen"]');
+    var last = screens[screens.length - 1];
+    return (last ? last.getAttribute('data-screen-id') : 'none') + ' of ' + screens.length + ' at ' +
+      location.pathname + ', history ' + history.length;
+  }
+  window.addEventListener('click', function (event) {
+    if (!event.isTrusted || !event.target.closest) return;
+    var on = event.target.closest('[data-action-id]');
+    var post = event.target.closest(POSTS);
+    var before = screen();
+    var what = (post ? 'post ' + post.getAttribute('data-tracking-duration-id') + ' "' + mark(post).slice(0, 15) + '" ' : '') +
+      'action ' + (on ? on.getAttribute('data-action-id') : 'none');
+    record('tap on ' + what + ' | ' + before);
+    setTimeout(function () {
+      var now = screen();
+      record('  3s later: ' + (now === before ? 'nothing opened' : now) +
+        (post && !post.isConnected ? ', post drawn anew' : ''));
+    }, 3000);
+  }, true);
+  window.addEventListener('popstate', function () { record('back or forward to ' + location.pathname); }, true);
+  window.addEventListener('error', function (event) {
+    if (event.message) record('error: ' + String(event.message).slice(0, 120));
+  });
+
   // ...and stop new listeners for those events from being registered at all, which
   // covers the window-targeted ones (pageshow/pagehide/freeze/resume) that a capturing
   // window listener can't get ahead of. Only the blocked names are affected; every
