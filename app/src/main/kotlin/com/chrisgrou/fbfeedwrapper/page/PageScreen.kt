@@ -63,6 +63,7 @@ import com.chrisgrou.fbfeedwrapper.dress.bar
 import com.chrisgrou.fbfeedwrapper.media.MediaBridge
 import com.chrisgrou.fbfeedwrapper.settings.FeedDisplayPreferences
 
+private const val IS_FEED_JS = "!!(window.__ffwIsFeedPage && window.__ffwIsFeedPage())"
 private const val NOTIFICATIONS_URL = "https://m.facebook.com/notifications"
 private const val SEARCH_URL_PREFIX = "https://m.facebook.com/search/top/?q="
 
@@ -74,7 +75,8 @@ enum class PageKind { Notifications, Search }
  *
  * The notifications hang from the bar, over the feed. What is opened from them, or from
  * what a search found, looks as it does when opened from the feed: the whole screen, with
- * nothing on it but Facebook's page. The way back leads to the list again.
+ * nothing on it but Facebook's page. From a notification's post the way back is to the feed,
+ * from a search's to what else it found.
  */
 @Composable
 fun PageScreen(
@@ -107,9 +109,13 @@ fun PageScreen(
                     listComing = false
                     listAt = at
                 }
+                val wasDeeper = deeper
                 deeper = at > listAt
                 dress.list = !deeper
                 shown = true
+                // Facebook's own arrow on the post: back to the list, or on to a second feed.
+                if (kind == PageKind.Notifications && wasDeeper && !deeper) onClose()
+                if (deeper) it.evaluateJavascript(IS_FEED_JS) { feed -> if (feed == "true") onClose() }
             },
         ).also { webView = it }
         listComing = true
@@ -120,7 +126,16 @@ fun PageScreen(
 
     webView?.let { view -> KeepWithActivity(view) }
 
-    val back = { if (webView?.canGoBack() == true) webView?.goBack() else onClose() }
+    fun back() {
+        val view = webView
+        // The first page after the notifications is what was opened from them.
+        val first = if (kind == PageKind.Notifications) listAt + 1 else 0
+        if (view != null && view.canGoBack() && view.copyBackForwardList().currentIndex > first) {
+            view.goBack()
+        } else {
+            onClose()
+        }
+    }
     BackHandler { back() }
 
     val page: @Composable () -> Unit = {
