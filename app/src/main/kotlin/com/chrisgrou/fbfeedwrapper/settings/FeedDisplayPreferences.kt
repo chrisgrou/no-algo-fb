@@ -14,6 +14,7 @@ private const val KEY_FILTER_LATEST = "filter_latest"
 private const val KEY_SHOW_SCROLL_TOP = "show_scroll_top_button"
 private const val KEY_START = "start_view"
 private const val KEY_OWN_PLAYER = "own_player"
+private const val KEY_HIDE_RELATED = "hide_related_groups"
 private const val KEY_COMMENT_SORT_AUTO = "comment_sort_auto"
 private const val KEY_COMMENT_SORT = "comment_sort"
 private const val KEY_BUTTON_SIZE = "floating_button_size"
@@ -95,6 +96,10 @@ class FeedDisplayPreferences(context: Context) {
     )
     val commentSort: StateFlow<CommentSort> = _commentSort.asStateFlow()
 
+    /** Facebook's "Related groups", between a post and its comments. */
+    private val _hideRelated = MutableStateFlow(prefs.getBoolean(KEY_HIDE_RELATED, true))
+    val hideRelated: StateFlow<Boolean> = _hideRelated.asStateFlow()
+
     private val _buttonSize = MutableStateFlow(prefs.getInt(KEY_BUTTON_SIZE, DEFAULT_BUTTON_SIZE))
     val buttonSize: StateFlow<Int> = _buttonSize.asStateFlow()
 
@@ -160,6 +165,11 @@ class FeedDisplayPreferences(context: Context) {
         _commentSort.value = sort
     }
 
+    fun setHideRelated(hide: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_RELATED, hide).apply()
+        _hideRelated.value = hide
+    }
+
     fun setButtonSize(size: Int) {
         val clamped = size.coerceIn(MIN_BUTTON_SIZE, MAX_BUTTON_SIZE)
         prefs.edit().putInt(KEY_BUTTON_SIZE, clamped).apply()
@@ -184,6 +194,9 @@ class FeedDisplayPreferences(context: Context) {
 
     @JavascriptInterface
     fun getHideCreators(): Boolean = hides(Hideable.Creators)
+
+    @JavascriptInterface
+    fun getHideRelated(): Boolean = _hideRelated.value
 
     @JavascriptInterface
     fun getShowScrollTopButton(): Boolean = _showScrollTopButton.value

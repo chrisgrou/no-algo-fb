@@ -26,7 +26,8 @@
   if (!document.getElementById('ffw-display-style')) {
     var style = document.createElement('style');
     style.id = 'ffw-display-style';
-    style.textContent = '[' + HIDDEN_ATTR + '="1"]{display:none !important;}';
+    style.textContent = '[' + HIDDEN_ATTR + '="1"]{display:none !important;}' +
+      '[data-ffw-shorter]{height:auto !important;}';
     (document.head || document.documentElement).appendChild(style);
   }
 
@@ -37,9 +38,10 @@
         hideSuggested: !!(window.NativeDisplay && window.NativeDisplay.getHideSuggested()),
         hidePeople: !!(window.NativeDisplay && window.NativeDisplay.getHidePeopleYouMayKnow()),
         hideCreators: !!(window.NativeDisplay && window.NativeDisplay.getHideCreators()),
+        hideRelated: !!(window.NativeDisplay && window.NativeDisplay.getHideRelated && window.NativeDisplay.getHideRelated()),
       };
     } catch (e) {
-      return { hideReactions: false, hideSuggested: false, hidePeople: false, hideCreators: false };
+      return { hideReactions: false, hideSuggested: false, hidePeople: false, hideCreators: false, hideRelated: false };
     }
   }
 
@@ -119,8 +121,48 @@
     applyHeadingBlock(CREATORS_HEADINGS, CREATORS_CHECKED_ATTR, CREATORS_MARK_ATTR, enabled);
   }
 
+  // "Related groups", between a post and its comments. Not by applyHeadingBlock(): where there
+  // are comments the block is in the same box as them, and climbing would hide them all. It is
+  // what its heading, an h3, is directly in (four captures, with comments and without).
+  var RELATED_HEADINGS = ['related groups', 'σχετικές ομάδες'];
+  var RELATED_ATTR = 'data-ffw-is-related';
+  var SHORTER_ATTR = 'data-ffw-shorter';
+
+  function applyRelated(enabled) {
+    var seen = [];
+    var shorter = [];
+    var headings = document.querySelectorAll('h3');
+    for (var i = 0; i < headings.length; i++) {
+      if (RELATED_HEADINGS.indexOf((headings[i].textContent || '').trim().toLowerCase()) < 0) continue;
+      var block = headings[i].parentElement;
+      // Never anything with a comment in it, however the page may come to be built.
+      if (!block || block.querySelector('[aria-label^="Comment menu"]')) continue;
+      seen.push(block);
+      block.setAttribute(RELATED_ATTR, '1');
+      setHidden(block, enabled);
+      if (!enabled || !block.closest(SCROLLER_SELECTOR)) continue;
+      // The boxes of the comments have their height written on them, so what is hidden in them
+      // would leave as much room empty after the last one. They are as high as what they hold.
+      for (var up = block.parentElement; up && !up.matches(SCROLLER_SELECTOR); up = up.parentElement) {
+        shorter.push(up);
+        up.setAttribute(SHORTER_ATTR, '1');
+      }
+    }
+    // Facebook uses its elements again for other things.
+    document.querySelectorAll('[' + RELATED_ATTR + ']').forEach(function (el) {
+      if (seen.indexOf(el) >= 0) return;
+      el.removeAttribute(RELATED_ATTR);
+      setHidden(el, false);
+    });
+    document.querySelectorAll('[' + SHORTER_ATTR + ']').forEach(function (el) {
+      if (shorter.indexOf(el) >= 0) return;
+      el.removeAttribute(SHORTER_ATTR);
+    });
+  }
+
   function apply() {
     var p = prefs();
+    applyRelated(p.hideRelated);
     applyReactions(p.hideReactions);
     applySuggested(p.hideSuggested);
     applyPeopleYouMayKnow(p.hidePeople);
@@ -136,6 +178,8 @@
 
   var timer = null;
   var observer = new MutationObserver(function (mutations) {
+    // Before it is ever drawn, not after the wait below.
+    if (document.querySelector('h3')) applyRelated(prefs().hideRelated);
     // Classification is memoized per node (see REACTION_CHECKED_ATTR above), which
     // would otherwise permanently skip re-checking a node whose content just changed
     // — exactly the case this observer exists to catch. An on-device capture caught

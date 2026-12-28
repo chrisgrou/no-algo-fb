@@ -143,6 +143,7 @@ fun EnhancementsScreen(
     val start by displayPreferences.start.collectAsState()
     val commentSortAuto by displayPreferences.commentSortAuto.collectAsState()
     val commentSort by displayPreferences.commentSort.collectAsState()
+    val hideRelated by displayPreferences.hideRelated.collectAsState()
     val ownPlayer by displayPreferences.ownPlayer.collectAsState()
     val dressed by dressPreferences.on.collectAsState()
     val buttonSize by displayPreferences.buttonSize.collectAsState()
@@ -207,8 +208,7 @@ fun EnhancementsScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                // With the app's look it is always the same pill.
-                if (showScrollTopButton && !dressed) {
+                if (showScrollTopButton) {
                     ListItem(
                         headlineContent = { Text("Μέγεθος κουμπιού") },
                         supportingContent = {
@@ -252,6 +252,12 @@ fun EnhancementsScreen(
                         }
                     }
                 }
+                ListItem(
+                    headlineContent = { Text("Απόκρυψη «Related groups»") },
+                    supportingContent = { Text("Οι ομάδες που προτείνει το Facebook κάτω από ένα ποστ") },
+                    trailingContent = { Switch(checked = hideRelated, onCheckedChange = displayPreferences::setHideRelated) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 SectionTitle("Βίντεο")
                 ListItem(
                     headlineContent = { Text("Δικός μας player") },

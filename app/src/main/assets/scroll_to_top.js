@@ -46,7 +46,8 @@
     button.setAttribute('aria-label', 'Επιστροφή στην κορυφή');
     button.style.position = 'fixed';
     button.style.left = '50%';
-    button.style.bottom = '20px';
+    // Where a thumb is, rather than at the very edge: 20 was hard to press.
+    button.style.bottom = '76px';
     button.style.transform = 'translateX(-50%)';
     button.style.borderRadius = '50%';
     button.style.display = 'none';
@@ -104,15 +105,14 @@
     }
   }
 
-  function asPill(el, colors) {
+  function asPill(el, colors, size) {
     var arrow = 'M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z';
     if (el.getAttribute('data-ffw-pill') !== '1') {
       el.setAttribute('data-ffw-pill', '1');
       el.textContent = '';
       var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('viewBox', '0 0 24 24');
-      svg.setAttribute('width', '18');
-      svg.setAttribute('height', '18');
+      svg.style.height = svg.style.width = '1.4em';
       svg.style.fill = 'currentColor';
       var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       path.setAttribute('d', arrow);
@@ -122,11 +122,11 @@
     }
     var s = el.style;
     s.width = 'auto';
-    s.height = '36px';
-    s.padding = '0 16px 0 12px';
-    s.gap = '6px';
-    s.borderRadius = '18px';
-    s.fontSize = '14px';
+    s.height = size + 'px';
+    s.padding = '0 ' + Math.round(size * 0.46) + 'px 0 ' + Math.round(size * 0.36) + 'px';
+    s.gap = '8px';
+    s.borderRadius = size / 2 + 'px';
+    s.fontSize = Math.round(size * 0.32) + 'px';
     s.fontFamily = 'Roboto, sans-serif';
     s.fontWeight = '600';
     s.background = colors.accent;
@@ -155,10 +155,10 @@
       el.style.display = 'none';
       return;
     }
+    var size = buttonSize();
     if (colors) {
-      asPill(el, colors);
+      asPill(el, colors, size);
     } else {
-      var size = buttonSize();
       el.style.width = size + 'px';
       el.style.height = size + 'px';
       el.style.fontSize = Math.round(size * 0.46) + 'px';
