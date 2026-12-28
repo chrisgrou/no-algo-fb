@@ -12,6 +12,7 @@ private const val PREFS_NAME = "feed_display"
 private const val KEY_FILTERING_ENABLED = "filtering_enabled"
 private const val KEY_FILTER_LATEST = "filter_latest"
 private const val KEY_SHOW_SCROLL_TOP = "show_scroll_top_button"
+private const val KEY_START = "start_view"
 private const val KEY_OWN_PLAYER = "own_player"
 private const val KEY_BUTTON_SIZE = "floating_button_size"
 const val MIN_BUTTON_SIZE = 44
@@ -56,7 +57,12 @@ class FeedDisplayPreferences(context: Context) {
     val homeView: FeedView
         get() = if (prefs.getBoolean(KEY_FILTERING_ENABLED, true)) FeedView.Mine else FeedView.All
 
-    private val _view = MutableStateFlow(homeView)
+    /** Where the app opens; null for [homeView]. */
+    private val _start = MutableStateFlow(FeedView.entries.find { it.name == prefs.getString(KEY_START, null) })
+    val start: StateFlow<FeedView?> = _start.asStateFlow()
+
+    // The order of time isn't there yet when the app opens: it goes there from the home page.
+    private val _view = MutableStateFlow(_start.value?.takeIf { it != FeedView.Latest } ?: homeView)
     val view: StateFlow<FeedView> = _view.asStateFlow()
 
     /** Whether [FeedView.Latest] is only my sources too, or all that I follow. */
@@ -115,6 +121,11 @@ class FeedDisplayPreferences(context: Context) {
     fun setShowScrollTopButton(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SHOW_SCROLL_TOP, enabled).apply()
         _showScrollTopButton.value = enabled
+    }
+
+    fun setStart(view: FeedView?) {
+        prefs.edit().putString(KEY_START, view?.name).apply()
+        _start.value = view
     }
 
     fun setOwnPlayer(enabled: Boolean) {

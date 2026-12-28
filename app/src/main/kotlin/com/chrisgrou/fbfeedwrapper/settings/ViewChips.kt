@@ -35,7 +35,7 @@ fun HideableRow(
             Row {
                 offered.forEach { view ->
                     if (view in what.views) {
-                        ViewChip(view, what.title, view in hiddenIn) { onChange(view, it) }
+                        ViewChip(view, "Απόκρυψη ${what.title}", view in hiddenIn) { onChange(view, it) }
                     } else {
                         Box(Modifier.size(44.dp))
                     }
@@ -45,8 +45,33 @@ fun HideableRow(
     )
 }
 
+/** Which view the app opens in; none chosen is the one of the two home views last used. */
 @Composable
-private fun ViewChip(view: FeedView, of: String, on: Boolean, onChange: (Boolean) -> Unit) {
+fun StartRow(start: FeedView?, onChange: (FeedView?) -> Unit) {
+    ListItem(
+        headlineContent = { Text("Η εφαρμογή ανοίγει στο") },
+        supportingContent = {
+            Text(
+                when (start) {
+                    null -> "Όπως την άφησες, ★ ή f"
+                    FeedView.Mine -> "Οι πηγές μου"
+                    FeedView.Latest -> "Σειρά χρόνου. Αργεί λίγο: πατάει το «Feeds» στο μενού του Facebook σε κάθε άνοιγμα"
+                    FeedView.All -> "Όλα"
+                },
+            )
+        },
+        trailingContent = {
+            Row {
+                FeedView.entries.forEach { view ->
+                    ViewChip(view, "Άνοιγμα στο", view == start) { onChange(if (it) view else null) }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun ViewChip(view: FeedView, what: String, on: Boolean, onChange: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier.size(44.dp).clip(CircleShape).toggleable(on, role = Role.Checkbox, onValueChange = onChange),
@@ -58,7 +83,7 @@ private fun ViewChip(view: FeedView, of: String, on: Boolean, onChange: (Boolean
         ) {
             Icon(
                 view.icon,
-                contentDescription = "Απόκρυψη $of: ${view.label}",
+                contentDescription = "$what: ${view.label}",
                 tint = if (on) colors.onPrimary else colors.outline,
                 modifier = Modifier.size(20.dp),
             )

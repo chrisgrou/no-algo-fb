@@ -329,8 +329,7 @@ class FeedActivity : ComponentActivity() {
     // AndroidView left composition (nothing here calls WebView.destroy()), so this
     // reference and evaluateJavascript on it both stay valid across screens — the
     // same assumption onSaveInstanceState above already relies on.
-    private fun captureDebugDump() {
-        val web = webView ?: return
+    private fun captureDebugDump(web: WebView) {
         web.evaluateJavascript(DUMP_FILTER_REPORT_JS) { reportResult ->
             val filterReport = runCatching { JSONTokener(reportResult).nextValue() as String }
                 .getOrNull().orEmpty()
@@ -377,7 +376,7 @@ private fun App(
     pendingExternalUrl: String?,
     onPendingExternalUrlHandled: () -> Unit,
     onWebViewCreated: (WebView) -> Unit,
-    onDebugDump: () -> Unit,
+    onDebugDump: (WebView) -> Unit,
     onSaveImage: (String) -> Unit,
     onSaveImageDataUrl: (String) -> Unit,
     onImageResolveFailed: (String) -> Unit,
@@ -400,6 +399,7 @@ private fun App(
 
     val filterBridge = remember { FeedFilterBridge() }
     val navBridge = remember { NavigationBridge(onOpenSettings = { screen = Screen.Settings }) }
+    val debugButtonEnabled by debugToggles.debugButtonEnabled.collectAsState()
     var canGoBack by remember { mutableStateOf(false) }
 
     // A photo made larger over the page, and a video with the page it was tapped on.
@@ -417,11 +417,15 @@ private fun App(
     // reason a backgrounded-and-recreated Activity loses it. One instance, reattached
     // to whichever composition currently wants it, keeps the live DOM — scroll offset,
     // loaded posts and all — across both.
+    // Not with a link to open, nor without the look, which is what tells where the page is.
+    val startsLatest = remember {
+        startUrl == FEED_URL && dressPreferences.on.value && displayPreferences.start.value == FeedView.Latest
+    }
     val webView = remember {
         createFeedWebView(
             context = context,
-            restoredState = restoredState,
-            startUrl = startUrl,
+            restoredState = restoredState.takeIf { !startsLatest },
+            startUrl = if (startsLatest) MENU_URL else startUrl,
             filterBridge = filterBridge,
             navBridge = navBridge,
             debugToggles = debugToggles,
@@ -448,10 +452,11 @@ private fun App(
 
     // From the bar's clock to Facebook's "Feeds". The menu passes by covered; if it comes to
     // nothing it is uncovered, for the user to press there.
-    var openingLatest by remember { mutableStateOf(false) }
+    var openingLatest by remember { mutableStateOf(startsLatest) }
+    val menuLoading = remember { booleanArrayOf(startsLatest) }
     LaunchedEffect(openingLatest) {
         if (!openingLatest) return@LaunchedEffect
-        webView.loadUrl(MENU_URL)
+        if (menuLoading[0]) menuLoading[0] = false else webView.loadUrl(MENU_URL)
         var presses = 0
         // Quarters of a second to give a press before the next, and until the page answered.
         var wait = 0
@@ -528,7 +533,7 @@ private fun App(
                 webView = webView,
                 canGoBack = canGoBack,
                 zoomed = zoomed,
-                onDebugDump = onDebugDump,
+                onDebugDump = { onDebugDump(webView) },
                 settingsViewModel = settingsViewModel,
                 filterBridge = filterBridge,
                 debugToggles = debugToggles,
@@ -603,6 +608,8 @@ private fun App(
                 onImageResolveFailed = onImageResolveFailed,
                 onImageAsked = onImageAsked,
                 onVideo = { from, source -> video = from to source },
+                debugButton = BuildConfig.DEBUG && debugButtonEnabled,
+                onDebugDump = onDebugDump,
             )
         }
         video?.let { (from, source) ->

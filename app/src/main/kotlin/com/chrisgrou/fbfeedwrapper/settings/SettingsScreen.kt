@@ -139,6 +139,7 @@ fun EnhancementsScreen(
 ) {
     val hidden by displayPreferences.hidden.collectAsState()
     val showScrollTopButton by displayPreferences.showScrollTopButton.collectAsState()
+    val start by displayPreferences.start.collectAsState()
     val ownPlayer by displayPreferences.ownPlayer.collectAsState()
     val dressed by dressPreferences.on.collectAsState()
     val buttonSize by displayPreferences.buttonSize.collectAsState()
@@ -182,6 +183,7 @@ fun EnhancementsScreen(
                     }
                 }
                 SectionTitle("Στο feed")
+                if (dressed) StartRow(start, displayPreferences::setStart)
                 ListItem(
                     headlineContent = { Text("Χωρίς αυτόματη ανανέωση") },
                     supportingContent = { Text("Το feed δεν ανανεώνεται μόνο του όταν γυρίζεις από άλλη εφαρμογή") },

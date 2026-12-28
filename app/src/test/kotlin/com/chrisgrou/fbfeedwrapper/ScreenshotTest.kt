@@ -97,7 +97,7 @@ class ScreenshotTest {
 
     @Config(qualifiers = "w443dp-h1500dp-420dpi")
     @Test fun enhancements() = shoot("enhancements", true, Accent.Blue) {
-        EnhancementsScreen({}, {}, {}, FeedDisplayPreferences(app), DressPreferences(app), DebugToggles(app))
+        EnhancementsScreen({}, {}, {}, FeedDisplayPreferences(app).apply { setStart(FeedView.Latest) }, DressPreferences(app), DebugToggles(app))
     }
 
     @Test fun sources() = shoot("sources", true, Accent.Blue) {
@@ -209,6 +209,19 @@ class ScreenshotTest {
         assertEquals(FeedView.All, again.view.value)
         assertEquals(setOf(FeedView.Mine, FeedView.Latest), again.hidden.value[Hideable.People])
         assertEquals(false, again.filterLatest.value)
+    }
+
+    @Test
+    fun start() {
+        fun opened() = FeedDisplayPreferences(app)
+        opened().setView(FeedView.All)
+        assertEquals(FeedView.All, opened().view.value)
+        opened().setStart(FeedView.Mine)
+        assertEquals(FeedView.Mine, opened().view.value)
+        opened().setStart(FeedView.Latest)
+        assertEquals(listOf(FeedView.Latest, FeedView.All), opened().run { listOf(start.value, view.value) })
+        opened().setStart(null)
+        assertEquals(null, opened().start.value)
     }
 
     @Test

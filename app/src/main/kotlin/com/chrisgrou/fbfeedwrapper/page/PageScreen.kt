@@ -57,6 +57,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.chrisgrou.fbfeedwrapper.FbWebViewClient
 import com.chrisgrou.fbfeedwrapper.PAGE_ASSETS
+import com.chrisgrou.fbfeedwrapper.debug.DebugButton
 import com.chrisgrou.fbfeedwrapper.dress.BarHeight
 import com.chrisgrou.fbfeedwrapper.dress.DressBridge
 import com.chrisgrou.fbfeedwrapper.dress.DressPreferences
@@ -92,6 +93,8 @@ fun PageScreen(
     onImageResolveFailed: (String) -> Unit,
     onImageAsked: () -> Unit,
     onVideo: (WebView, VideoSource) -> Unit,
+    debugButton: Boolean,
+    onDebugDump: (WebView) -> Unit,
 ) {
     val context = LocalContext.current
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -172,6 +175,16 @@ fun PageScreen(
             }
             if (webView != null && !shown) {
                 Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            }
+            val view = webView
+            if (debugButton && view != null && shown && !zoomed) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
+                    DebugButton(
+                        visible = true,
+                        onClick = { onDebugDump(view) },
+                        modifier = Modifier.padding(start = 12.dp, bottom = 72.dp),
+                    )
+                }
             }
         }
     }
