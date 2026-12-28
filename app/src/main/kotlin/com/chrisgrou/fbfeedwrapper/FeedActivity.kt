@@ -722,7 +722,12 @@ private fun FbWebViewScreen(
     }
 
     // Facebook's page has no colour of its own until it is there, and a WebView is white.
-    val pageColor = if (dressed) MaterialTheme.colorScheme.background else Color.White
+    // The app's own colours follow the page's; with the look off they don't, but this does.
+    val pageColor = when {
+        dressed -> MaterialTheme.colorScheme.background
+        dressState.dark -> Color(0xFF18191A)
+        else -> Color.White
+    }
     LaunchedEffect(webView, pageColor) { webView.setBackgroundColor(pageColor.toArgb()) }
 
     // Re-applies feed_display.js's hide/show state whenever the user flips a display
