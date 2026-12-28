@@ -138,7 +138,8 @@
   // arithmetic Facebook's own layout uses (odd count so far → next slot is the left
   // column of a new row; even → the right column of the current last row).
   function sync() {
-    if (!isBookmarksPage()) {
+    // The app's bar has the settings. Without it (dress.js switched off) this is the only way.
+    if (!isBookmarksPage() || document.getElementById('ffw-dress-style')) {
       if (tile) tile.style.display = 'none';
       return;
     }
