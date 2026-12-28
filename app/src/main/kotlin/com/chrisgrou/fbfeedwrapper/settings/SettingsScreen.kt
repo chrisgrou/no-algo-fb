@@ -182,8 +182,8 @@ fun EnhancementsScreen(
                 }
                 SectionTitle("Στο feed")
                 ListItem(
-                    headlineContent = { Text("Μένει εκεί που ήμουν") },
-                    supportingContent = { Text("Όταν γυρίζεις από άλλη εφαρμογή, το feed δεν ανανεώνεται μόνο του") },
+                    headlineContent = { Text("Χωρίς αυτόματη ανανέωση") },
+                    supportingContent = { Text("Το feed δεν ανανεώνεται μόνο του όταν γυρίζεις από άλλη εφαρμογή") },
                     trailingContent = {
                         Switch(checked = resumeGuardEnabled, onCheckedChange = debugToggles::setResumeGuardEnabled)
                     },

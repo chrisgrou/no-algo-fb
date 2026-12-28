@@ -120,6 +120,8 @@
     css.push(inlineColor('background-color', '#18191a', '#15191d'));
     // "See more" lies over the end of the text, in the card's own colour.
     css.push('html .dark-mode .truncatable-text-collapsed .truncatable-text-affordance{background-color:' + SURFACES['36,37,38'] + '!important}');
+    // The veil over the page while it refreshes, light grey on a dark page too.
+    if (colors.dark) css.push('html .loading-overlay{background-color:rgba(21,25,29,0.6)!important}');
     // Badges on stories get their colour through a variable.
     css.push('html [style*="--nbc:#0866ff"]{--nbc:' + colors.strong + '!important}');
     // The bar's room, only while the bar is there.
@@ -230,6 +232,8 @@
         var at = document.elementFromPoint(window.innerWidth / 2, window.innerHeight * ys[i]);
         if (!at || at === document.body || at === root || at.id === 'screen-root') continue;
         if (at.id.indexOf('__ffw') === 0) continue;
+        // Facebook's veil while it refreshes: what is under it is still what's on.
+        if (at.closest('.loading-overlay')) continue;
         onTop = scroller.contains(at) || at.contains(scroller);
         return onTop;
       }

@@ -47,6 +47,7 @@ class DressBridge(
             .put("on", preferences.on.value)
             .put("bar", bar)
             .put("list", list)
+            .put("dark", dark)
             .put("mine", displayPreferences.view.value != FeedView.All)
             .put("hideStories", displayPreferences.hides(Hideable.Stories))
             .put("hideComposer", displayPreferences.hides(Hideable.Composer))

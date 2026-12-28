@@ -1,9 +1,16 @@
 package com.chrisgrou.fbfeedwrapper.debug
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.core.content.FileProvider
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Grabs the HTML of whatever is actually visible on screen right now — samples
@@ -177,7 +184,33 @@ const val DUMP_NAV_REPORT_JS = """
  *  it can be sent anywhere (email, messaging, "save to files") without the clipboard's
  *  size limits. */
 fun shareHtmlDump(context: Context, report: String, html: String) =
-    shareDebugText(context, "feed_dump", "===== FILTER REPORT =====\n\n$report\n\n===== VIEWPORT HTML =====\n\n$html")
+    shareDebugText(
+        context,
+        "feed_dump",
+        "===== APP EXITS =====\n${lastExits(context)}\n\n===== FILTER REPORT =====\n\n$report\n\n===== VIEWPORT HTML =====\n\n$html",
+    )
+
+/** When and why the app was last closed, as Android tells it: a feed that starts over after
+ *  a while away may simply be a new page, in a new process. */
+private fun lastExits(context: Context): String {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return "(before Android 11 there is no record)"
+    val exits = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 10)
+    val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }
+    return exits.joinToString("\n") {
+        val why = when (it.reason) {
+            ApplicationExitInfo.REASON_LOW_MEMORY -> "low memory"
+            ApplicationExitInfo.REASON_SIGNALED -> "killed, signal ${it.status}"
+            ApplicationExitInfo.REASON_CRASH -> "crash"
+            ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
+            ApplicationExitInfo.REASON_ANR -> "not responding"
+            ApplicationExitInfo.REASON_USER_REQUESTED -> "asked by the user"
+            ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "too much battery or memory"
+            ApplicationExitInfo.REASON_EXIT_SELF -> "closed itself"
+            else -> "reason ${it.reason}"
+        }
+        "${time.format(Date(it.timestamp))} $why, importance ${it.importance}, ${it.pss / 1024} MB, ${it.description ?: ""}"
+    }.ifEmpty { "(none)" }
+}
 
 fun shareDebugText(context: Context, name: String, text: String) {
     val dir = File(context.cacheDir, "debug").apply { mkdirs() }

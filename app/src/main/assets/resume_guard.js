@@ -31,7 +31,7 @@
   if (window.__ffwResumeGuardInstalled) return;
   window.__ffwResumeGuardInstalled = true;
 
-  var LOG_CAP = 80;
+  var LOG_CAP = 120;
   var log = [];
   window.__ffwResumeLog = log;
 
@@ -97,8 +97,78 @@
     'resume',
   ];
 
+  // What the page would have been told, had nothing been pinned.
+  var realState = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState');
+  function visibility() {
+    try { return realState.get.call(document); } catch (e) { return '?'; }
+  }
+
+  // Where the user was when the app was left, and what became of it on the way back: still
+  // on the screen, further along the page, or gone with the posts Facebook let go of.
+  // A post is known by its longest text, since its place and its numbers change.
+  var POSTS = '[data-tracking-duration-id]';
+
+  function mark(post) {
+    var longest = '';
+    var walker = document.createTreeWalker(post, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      if (walker.currentNode.data.length > longest.length) longest = walker.currentNode.data;
+    }
+    return longest;
+  }
+
+  var left = null;
+
+  function place() {
+    var posts = document.querySelectorAll(POSTS);
+    var at = null;
+    for (var i = 0; i < posts.length && !at; i++) {
+      var r = posts[i].getBoundingClientRect();
+      if (r.height > 0 && r.bottom > 80 && r.top < window.innerHeight) at = { post: posts[i], index: i, top: Math.round(r.top) };
+    }
+    return { y: Math.round(window.scrollY), posts: posts.length, at: at };
+  }
+
+  function noteLeaving() {
+    var now = place();
+    left = { y: now.y, time: Date.now(), mark: now.at ? mark(now.at.post) : '', top: now.at ? now.at.top : 0 };
+    record('left at y=' + now.y + ' posts=' + now.posts + (now.at ? ' on post ' + now.at.index : ''));
+  }
+
+  function noteReturn(when) {
+    if (!left) return;
+    var now = place();
+    var what = 'no post to look for';
+    if (left.mark) {
+      what = 'that post is gone';
+      var posts = document.querySelectorAll(POSTS);
+      for (var i = 0; i < posts.length; i++) {
+        if (mark(posts[i]) !== left.mark) continue;
+        var top = Math.round(posts[i].getBoundingClientRect().top);
+        what = 'that post is ' + (Math.abs(top - left.top) < 5 ? 'where it was' : (top - left.top) + 'px away');
+        break;
+      }
+    }
+    record('back ' + when + ': y=' + now.y + ' (was ' + left.y + ') posts=' + now.posts + ', ' + what);
+  }
+
+  function follow() {
+    if (!left) return;
+    record('away for ' + Math.round((Date.now() - left.time) / 1000) + 's');
+    [[300, 'at once'], [5000, 'after 5s'], [30000, 'after 30s']].forEach(function (step) {
+      var from = left;
+      // Left again meanwhile: that is another story.
+      setTimeout(function () { if (left === from) { try { noteReturn(step[1]); } catch (e) { /* only a note */ } } }, step[0]);
+    });
+  }
+
   function intercept(event) {
-    record('event ' + event.type + ' visibility=' + document.visibilityState);
+    var now = visibility();
+    // The prefixed one comes along every time.
+    if (event.type !== 'webkitvisibilitychange') record('event ' + event.type + ' visibility=' + now);
+    if (event.type === 'visibilitychange') {
+      try { if (now === 'hidden') noteLeaving(); else follow(); } catch (e) { /* only a note */ }
+    }
     if (!enabled()) return;
     event.stopImmediatePropagation();
     event.stopPropagation();
