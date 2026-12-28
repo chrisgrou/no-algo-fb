@@ -168,7 +168,7 @@ fun EnhancementsScreen(
     val hideStories by dressPreferences.hideStories.collectAsState()
     val hideComposer by dressPreferences.hideComposer.collectAsState()
     val showScrollTopButton by displayPreferences.showScrollTopButton.collectAsState()
-    val showPostNavButtons by displayPreferences.showPostNavButtons.collectAsState()
+    val dressed by dressPreferences.on.collectAsState()
     val buttonSize by displayPreferences.buttonSize.collectAsState()
 
     BackHandler(onBack = onBack)
@@ -281,32 +281,24 @@ fun EnhancementsScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                ListItem(
-                    headlineContent = { Text("Κουμπιά προηγούμενο/επόμενο post") },
-                    supportingContent = { Text("Πλοήγηση στο προηγούμενο ή το επόμενο post του feed") },
-                    trailingContent = {
-                        Switch(
-                            checked = showPostNavButtons,
-                            onCheckedChange = displayPreferences::setShowPostNavButtons,
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                ListItem(
-                    headlineContent = { Text("Μέγεθος κουμπιών") },
-                    supportingContent = {
-                        Column {
-                            Text("Επιστροφή στην κορυφή & προηγούμενο/επόμενο post ($buttonSize dp)")
-                            Slider(
-                                value = buttonSize.toFloat(),
-                                onValueChange = { displayPreferences.setButtonSize(it.toInt()) },
-                                valueRange = MIN_BUTTON_SIZE.toFloat()..MAX_BUTTON_SIZE.toFloat(),
-                                steps = (MAX_BUTTON_SIZE - MIN_BUTTON_SIZE) / 4 - 1,
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                // With the app's look it is always the same pill.
+                if (showScrollTopButton && !dressed) {
+                    ListItem(
+                        headlineContent = { Text("Μέγεθος κουμπιού") },
+                        supportingContent = {
+                            Column {
+                                Text("Επιστροφή στην κορυφή ($buttonSize dp)")
+                                Slider(
+                                    value = buttonSize.toFloat(),
+                                    onValueChange = { displayPreferences.setButtonSize(it.toInt()) },
+                                    valueRange = MIN_BUTTON_SIZE.toFloat()..MAX_BUTTON_SIZE.toFloat(),
+                                    steps = (MAX_BUTTON_SIZE - MIN_BUTTON_SIZE) / 4 - 1,
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 ListItem(
                     headlineContent = { Text("Ιστορικό posts") },
                     supportingContent = { Text("Τι έβλεπες πριν η εφαρμογή πάει στο παρασκήνιο") },

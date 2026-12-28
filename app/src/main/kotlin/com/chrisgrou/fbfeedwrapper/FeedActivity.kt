@@ -100,7 +100,6 @@ private const val REFRESH_FILTER_JS = "window.__ffwRefreshAllowed && window.__ff
 private const val REFRESH_DISPLAY_JS = "window.__ffwRefreshDisplay && window.__ffwRefreshDisplay();"
 private const val REFRESH_TABS_JS = "window.__ffwRefreshTabs && window.__ffwRefreshTabs();"
 private const val REFRESH_SCROLL_TOP_JS = "window.__ffwRefreshScrollTop && window.__ffwRefreshScrollTop();"
-private const val REFRESH_POST_NAV_JS = "window.__ffwRefreshPostNav && window.__ffwRefreshPostNav();"
 private const val REFRESH_DRESS_JS = "window.__ffwDress && window.__ffwDress();"
 private const val CAPTURE_HISTORY_JS = "window.__ffwCaptureHistory && window.__ffwCaptureHistory();"
 private const val SEARCH_URL_PREFIX = "https://m.facebook.com/search/top/?q="
@@ -709,7 +708,6 @@ private fun FbWebViewScreen(
     val hidePeopleYouMayKnow by displayPreferences.hidePeopleYouMayKnow.collectAsState()
     val hideCreators by displayPreferences.hideCreators.collectAsState()
     val showScrollTopButton by displayPreferences.showScrollTopButton.collectAsState()
-    val showPostNavButtons by displayPreferences.showPostNavButtons.collectAsState()
     val buttonSize by displayPreferences.buttonSize.collectAsState()
     val hiddenTabs by tabPreferences.hiddenTabs.collectAsState()
     val tabOrder by tabPreferences.tabOrder.collectAsState()
@@ -749,16 +747,9 @@ private fun FbWebViewScreen(
         webView.evaluateJavascript(REFRESH_TABS_JS, null)
     }
 
-    // Re-applies the return-to-top button's on/off preference the same way. Both
-    // floating buttons also read their own size fresh from the same preference on
-    // every update() pass, so a size change picks this up too without its own effect.
+    // Re-applies the return-to-top button's on/off preference and size the same way.
     LaunchedEffect(showScrollTopButton, buttonSize) {
         webView.evaluateJavascript(REFRESH_SCROLL_TOP_JS, null)
-    }
-
-    // Re-applies the previous/next-post buttons' on/off preference the same way.
-    LaunchedEffect(showPostNavButtons, buttonSize) {
-        webView.evaluateJavascript(REFRESH_POST_NAV_JS, null)
     }
 
     // Without this, the system back gesture has nothing registered to intercept it, so

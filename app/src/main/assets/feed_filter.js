@@ -411,6 +411,7 @@
     if (nudging) return;
     lastScrollAt = Date.now();
     scheduleLoadMore();
+    if (!loadingTimer) loadingTimer = setTimeout(checkLoading, 150);
   }, { passive: true, capture: true });
   var NUDGE_PX = 3;
 
@@ -451,7 +452,7 @@
   function maybeLoadMore() {
     loadMoreTimer = null;
     if (!filteringEnabled() || allowed.size === 0 || (feedScopeGuardEnabled() && !isFeedPage())) {
-      showLoading(null);
+      showLoading(false);
       return;
     }
     var count = document.querySelectorAll(POST_SELECTOR).length;
@@ -462,14 +463,14 @@
     lastPostCount = count;
     var left = visibleContentBottom() - window.innerHeight;
     if (left > AHEAD * window.innerHeight || (left > NEAR * window.innerHeight && loadMoreAttempts > 0)) {
-      showLoading(null);
+      showLoading(false);
       return;
     }
     if (loadMoreAttempts >= MAX_LOAD_MORE_ATTEMPTS || batches >= MAX_BATCHES) {
-      showLoading(left < 120 ? 'Τίποτα άλλο από τις πηγές σου. Κύλησε για να ξαναψάξω' : null);
+      showLoading(false);
       return;
     }
-    showLoading(left < 120 ? 'Ψάχνω κι άλλα από τις πηγές σου…' : null);
+    showLoading(left < 120);
     if (fingers > 0 || nudging || Date.now() - lastScrollAt < SETTLE_MS) {
       loadMoreTimer = setTimeout(maybeLoadMore, SETTLE_MS);
       return;
@@ -492,23 +493,36 @@
     loadMoreTimer = setTimeout(maybeLoadMore, SETTLE_MS);
   }
 
-  // Says at the end of the feed what is going on, instead of looking stuck.
+  // At the end of the feed, for as long as more is being asked for.
   var loading = null;
+  var loadingTimer = null;
 
-  function showLoading(text) {
-    if (!text) {
+  // The end may be reached, or left, while the next look at the feed is still to come.
+  function checkLoading() {
+    loadingTimer = null;
+    var asking = loadMoreTimer !== null && loadMoreAttempts > 0 && batches < MAX_BATCHES;
+    showLoading(asking && visibleContentBottom() - window.innerHeight < 120);
+  }
+
+  function showLoading(on) {
+    if (!on || !window.__ffwFeedInView()) {
       if (loading) loading.style.display = 'none';
       return;
     }
     if (!loading || !loading.isConnected) {
       loading = document.createElement('div');
       loading.id = '__ffwLoading';
-      loading.style.cssText = 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:999998;' +
-        'max-width:80%;padding:8px 16px;border-radius:18px;background:rgba(35,41,48,0.94);color:#e4e6eb;' +
-        'font:500 13px/18px Roboto,sans-serif;text-align:center;pointer-events:none;';
+      loading.setAttribute('role', 'progressbar');
+      loading.setAttribute('aria-label', 'Φορτώνει');
+      loading.style.cssText = 'position:fixed;left:50%;bottom:68px;margin-left:-20px;z-index:999998;box-sizing:border-box;' +
+        'width:40px;height:40px;padding:10px;border-radius:50%;background:rgba(35,41,48,0.94);pointer-events:none;';
+      var ring = document.createElement('div');
+      ring.style.cssText = 'box-sizing:border-box;width:20px;height:20px;border-radius:50%;' +
+        'border:2.5px solid rgba(228,230,235,0.25);border-top-color:#e4e6eb;';
+      loading.appendChild(ring);
       document.body.appendChild(loading);
+      ring.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 800, iterations: Infinity });
     }
-    if (loading.textContent !== text) loading.textContent = text;
     loading.style.display = 'block';
   }
 

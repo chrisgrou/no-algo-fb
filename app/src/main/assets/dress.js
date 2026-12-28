@@ -263,6 +263,7 @@
     }
     if (!colors || !colors.on) {
       undress();
+      window.__ffwFeedShown = null;
       report({ feed: false, dark: !!document.querySelector('.dark-mode'), unread: 0 });
       return;
     }
@@ -274,6 +275,7 @@
         markRows(page, colors);
       }
       setBar(page ? 'page' : null);
+      window.__ffwFeedShown = null;
       report({ feed: false, dark: !!document.querySelector('.dark-mode'), unread: 0 });
       return;
     }
@@ -298,7 +300,7 @@
       dress();
     } catch (e) {
       // Half a dress is worse than none.
-      try { root.removeAttribute('data-ffw-mine'); undress(); report({ feed: false, dark: true, unread: 0 }); } catch (e2) { /* nothing left to do */ }
+      try { root.removeAttribute('data-ffw-mine'); undress(); window.__ffwFeedShown = null; report({ feed: false, dark: true, unread: 0 }); } catch (e2) { /* nothing left to do */ }
     }
   }
 
