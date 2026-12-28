@@ -203,7 +203,8 @@
   }
 
   // "notifications, 3 new, 5 of 6": the number Facebook has on its own tab.
-  var lastUnread = 0;
+  // Null until this page has shown its tabs: "Feeds" has none, and the app keeps what it knew.
+  var lastUnread = null;
   function unread() {
     var tabs = document.querySelectorAll('[role="tab"][aria-label]');
     // No tabs, no news.

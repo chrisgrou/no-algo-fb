@@ -24,6 +24,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +56,7 @@ import com.chrisgrou.fbfeedwrapper.dress.AppearanceScreen
 import com.chrisgrou.fbfeedwrapper.dress.DressBridge
 import com.chrisgrou.fbfeedwrapper.dress.DressPreferences
 import com.chrisgrou.fbfeedwrapper.dress.FeedTopBar
+import com.chrisgrou.fbfeedwrapper.dress.FeedView
 import com.chrisgrou.fbfeedwrapper.dress.SaneBookTheme
 import com.chrisgrou.fbfeedwrapper.dress.SystemBars
 import com.chrisgrou.fbfeedwrapper.dress.rememberBarShown
@@ -80,6 +85,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -317,8 +323,21 @@ class FeedActivity : ComponentActivity() {
     }
 }
 
-/** Facebook's own menu. Its "Feeds", the feed in order of time, has no address of its own. */
+/** Facebook's own menu. Its "Feeds", the feed in order of time, has no address of its own: the
+ *  menu's button is the only way there. */
 private const val MENU_URL = "https://m.facebook.com/bookmarks/"
+
+/** Presses it, once the page is ready for that. */
+private const val PRESS_FEEDS_JS = """
+(function () {
+  if (location.pathname.indexOf('/bookmarks') !== 0 || document.readyState !== 'complete') return false;
+  if (document.querySelector('.pre-hydration')) return false;
+  var button = document.querySelector('[role="button"][aria-label="Feeds"]');
+  if (!button) return false;
+  button.click();
+  return true;
+})();
+"""
 
 private enum class Screen { Feed, Settings, Sync, AllowedSources, Debug, TabIcons, Enhancements, History, Appearance }
 
@@ -401,6 +420,38 @@ private fun App(
     }
     LaunchedEffect(webView) { onWebViewCreated(webView) }
 
+    // From the bar's clock to Facebook's "Feeds". The menu passes by covered; if it comes to
+    // nothing it is uncovered, for the user to press there.
+    var openingLatest by remember { mutableStateOf(false) }
+    LaunchedEffect(openingLatest) {
+        if (!openingLatest) return@LaunchedEffect
+        webView.loadUrl(MENU_URL)
+        var presses = 0
+        // Quarters of a second to give a press before the next, and until the page answered.
+        var wait = 0
+        var asked = false
+        repeat(48) {
+            delay(250)
+            if (dressBridge.state.value.feeds) {
+                openingLatest = false
+                return@LaunchedEffect
+            }
+            if (wait > 0) wait--
+            if (wait == 0 && !asked && presses < 2) {
+                asked = true
+                webView.evaluateJavascript(PRESS_FEEDS_JS) { pressed ->
+                    asked = false
+                    if (pressed == "true") {
+                        presses++
+                        wait = 14
+                    }
+                }
+            }
+        }
+        openingLatest = false
+        Toast.makeText(context, "Πάτα «Feeds» στο μενού", Toast.LENGTH_LONG).show()
+    }
+
     // Over the feed, which stays as it is underneath.
     var page by remember { mutableStateOf<PageKind?>(null) }
 
@@ -410,6 +461,7 @@ private fun App(
     // createFeedWebView itself; this is only for every load after that.
     LaunchedEffect(pendingExternalUrl) {
         val url = pendingExternalUrl ?: return@LaunchedEffect
+        openingLatest = false
         webView.loadUrl(url)
         screen = Screen.Feed
         page = null
@@ -450,7 +502,10 @@ private fun App(
                     page = kind
                 },
                 onOpenSettings = { screen = Screen.Settings },
+                openingLatest = openingLatest,
+                onLatest = { openingLatest = true },
                 onHome = {
+                    openingLatest = false
                     forgetHistory[0] = true
                     webView.loadUrl(FEED_URL)
                 },
@@ -666,6 +721,8 @@ private fun FbWebViewScreen(
     unread: Int,
     onOpenPage: (PageKind) -> Unit,
     onOpenSettings: () -> Unit,
+    openingLatest: Boolean,
+    onLatest: () -> Unit,
     onHome: () -> Unit,
     tabPreferences: TabPreferences,
 ) {
@@ -727,8 +784,8 @@ private fun FbWebViewScreen(
     // it falls straight through to the default (exit the app) instead of stepping back
     // through the page the user was just on — opening a post, going back, and getting
     // dumped on the Android home screen instead of the feed.
-    BackHandler(enabled = canGoBack || dressState.feeds) {
-        if (dressState.feeds) onHome() else webView.goBack()
+    BackHandler(enabled = canGoBack || dressState.feeds || openingLatest) {
+        if (dressState.feeds || openingLatest) onHome() else webView.goBack()
     }
 
     // The keyboard takes its room from the page.
@@ -750,25 +807,38 @@ private fun FbWebViewScreen(
             factory = { webView.also { view -> (view.parent as? ViewGroup)?.removeView(view) } },
         )
 
+        if (openingLatest) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp) }
+            }
+        }
+
         AnimatedVisibility(
             // In "Feeds" Facebook's own title is under it, and would come out in its place.
-            visible = dressed && dressState.feed && (barShown || dressState.feeds),
+            visible = dressed && (openingLatest || dressState.feed && (barShown || dressState.feeds)),
             enter = slideInVertically { -it },
             exit = slideOutVertically { -it },
         ) {
             FeedTopBar(
-                mine = filteringEnabled,
-                onMine = { mine ->
-                    // The star again, in "Feeds", is for the home page's.
-                    if (mine && filteringEnabled && dressState.feeds) onHome()
-                    displayPreferences.setFilteringEnabled(mine)
+                view = when {
+                    openingLatest -> FeedView.Latest
+                    !filteringEnabled -> FeedView.All
+                    dressState.feeds -> FeedView.Latest
+                    else -> FeedView.Mine
+                },
+                onView = { view ->
+                    displayPreferences.setFilteringEnabled(view != FeedView.All)
+                    val there = dressState.feeds || openingLatest
+                    if (view == FeedView.Latest) {
+                        if (!there) onLatest()
+                    } else if (there) {
+                        onHome()
+                    }
                 },
                 unread = unread,
-                onMenu = { webView.loadUrl(MENU_URL) },
                 onSearch = { onOpenPage(PageKind.Search) },
                 onNotifications = { onOpenPage(PageKind.Notifications) },
                 onSettings = onOpenSettings,
-                onBack = if (dressState.feeds) onHome else null,
             )
         }
 

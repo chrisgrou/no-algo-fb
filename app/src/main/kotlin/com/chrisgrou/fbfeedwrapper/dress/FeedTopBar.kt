@@ -13,10 +13,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Facebook
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -46,38 +45,35 @@ val BarHeight = 58.dp
 /** How far the finger has to go one way for the bar to follow. */
 private val Slack = 12.dp
 
-/** The app's bar, over the page's top. The page is Facebook's all the while.
- *
- *  [onBack] is for "Feeds", whose own way back is under the bar. */
+/** What the bar chooses between: two places and a way of looking. */
+enum class FeedView {
+    /** The home page, only my sources. */
+    Mine,
+
+    /** Facebook's "Feeds", in order of time, only my sources. */
+    Latest,
+
+    /** Everything, with Facebook's own bars. */
+    All,
+}
+
+/** The app's bar, over the page's top. The page is Facebook's all the while. */
 @Composable
 fun FeedTopBar(
-    mine: Boolean,
-    onMine: (Boolean) -> Unit,
+    view: FeedView,
+    onView: (FeedView) -> Unit,
     unread: Int,
-    onMenu: () -> Unit,
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
     onSettings: () -> Unit,
-    onBack: (() -> Unit)? = null,
 ) {
     Surface(color = MaterialTheme.colorScheme.bar, contentColor = MaterialTheme.colorScheme.onSurface) {
         Row(
-            Modifier.fillMaxWidth().height(BarHeight).padding(start = if (onBack == null) 12.dp else 4.dp, end = 4.dp),
+            Modifier.fillMaxWidth().height(BarHeight).padding(start = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.Filled.ArrowBack, contentDescription = "Πίσω στην αρχική")
-                }
-            }
-            ViewSwitch(mine, onMine)
+            ViewSwitch(view, onView)
             Spacer(Modifier.weight(1f))
-            // With all of Facebook on, its own is right below.
-            if (mine) {
-                IconButton(onClick = onMenu) {
-                    Icon(Icons.Outlined.Menu, contentDescription = "Μενού του Facebook")
-                }
-            }
             IconButton(onClick = onSearch) {
                 Icon(Icons.Outlined.Search, contentDescription = "Αναζήτηση")
             }
@@ -101,12 +97,12 @@ fun FeedTopBar(
     }
 }
 
-/** The filtered feed, or everything with Facebook's own bars. */
 @Composable
-private fun ViewSwitch(mine: Boolean, onMine: (Boolean) -> Unit) {
+private fun ViewSwitch(view: FeedView, onView: (FeedView) -> Unit) {
     Row(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.background).padding(3.dp).selectableGroup()) {
-        ViewOption(Icons.Filled.Star, "Οι πηγές μου", mine) { onMine(true) }
-        ViewOption(Icons.Filled.Facebook, "Όλο το Facebook", !mine) { onMine(false) }
+        ViewOption(Icons.Filled.Star, "Οι πηγές μου", view == FeedView.Mine) { onView(FeedView.Mine) }
+        ViewOption(Icons.Filled.Schedule, "Οι πηγές μου με σειρά χρόνου", view == FeedView.Latest) { onView(FeedView.Latest) }
+        ViewOption(Icons.Filled.Facebook, "Όλο το Facebook", view == FeedView.All) { onView(FeedView.All) }
     }
 }
 

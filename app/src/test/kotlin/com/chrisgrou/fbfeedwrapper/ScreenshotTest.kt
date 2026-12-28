@@ -16,6 +16,7 @@ import com.chrisgrou.fbfeedwrapper.dress.AppearanceScreen
 import com.chrisgrou.fbfeedwrapper.dress.DressBridge
 import com.chrisgrou.fbfeedwrapper.dress.DressPreferences
 import com.chrisgrou.fbfeedwrapper.dress.FeedTopBar
+import com.chrisgrou.fbfeedwrapper.dress.FeedView
 import com.chrisgrou.fbfeedwrapper.dress.SaneBookTheme
 import com.chrisgrou.fbfeedwrapper.dress.showIcon
 import com.chrisgrou.fbfeedwrapper.page.PageBar
@@ -57,9 +58,9 @@ class ScreenshotTest {
 
     @Composable
     private fun Bars() = Column {
-        FeedTopBar(mine = true, onMine = {}, unread = 3, onMenu = {}, onSearch = {}, onNotifications = {}, onSettings = {})
-        FeedTopBar(mine = false, onMine = {}, unread = 0, onMenu = {}, onSearch = {}, onNotifications = {}, onSettings = {})
-        FeedTopBar(mine = true, onMine = {}, unread = 12, onMenu = {}, onSearch = {}, onNotifications = {}, onSettings = {}, onBack = {})
+        FeedTopBar(FeedView.Mine, onView = {}, unread = 3, onSearch = {}, onNotifications = {}, onSettings = {})
+        FeedTopBar(FeedView.All, onView = {}, unread = 0, onSearch = {}, onNotifications = {}, onSettings = {})
+        FeedTopBar(FeedView.Latest, onView = {}, unread = 12, onSearch = {}, onNotifications = {}, onSettings = {})
         SearchBar(onBack = {}, onClose = {}, onSearch = {})
         DebugButton(visible = true, onClick = {})
         DebugButton(visible = false, onClick = {})
@@ -71,7 +72,7 @@ class ScreenshotTest {
 
     @Test fun notifications() = shoot("notifications", true, Accent.Blue) {
         Box {
-            FeedTopBar(mine = true, onMine = {}, unread = 0, onMenu = {}, onSearch = {}, onNotifications = {}, onSettings = {})
+            FeedTopBar(FeedView.Mine, onView = {}, unread = 0, onSearch = {}, onNotifications = {}, onSettings = {})
             PopupFrame(whole = false, onClose = {}) {
                 PageBar(onBack = null, onClose = {}) { Text("Ειδοποιήσεις", style = MaterialTheme.typography.titleMedium) }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Text("Η σελίδα του Facebook") }
@@ -97,6 +98,10 @@ class ScreenshotTest {
         assertEquals("#c5aef0", look.getString("accent"))
         assertEquals("#6b4fa0", look.getString("strong"))
         assertEquals(4, bridge.state.value.unread)
+        // "Feeds" has no tabs to read the number from.
+        bridge.report("""{"feed":true,"feeds":true,"dark":true,"unread":null}""")
+        assertEquals(4, bridge.state.value.unread)
+        assertEquals(true, bridge.state.value.feeds)
     }
 
     @Test
