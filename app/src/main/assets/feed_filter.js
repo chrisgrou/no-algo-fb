@@ -456,6 +456,12 @@
       return;
     }
     var count = document.querySelectorAll(POST_SELECTOR).length;
+    if (count === 0) {
+      // Facebook's grey boxes: the feed itself is still on its way, and there is no "more"
+      // to ask for. The first posts bring us back here.
+      showLoading(false);
+      return;
+    }
     if (count > lastPostCount) {
       loadMoreAttempts = 0;
       batches++;

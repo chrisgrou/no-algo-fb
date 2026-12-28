@@ -94,7 +94,9 @@ private const val FEED_URL = "https://m.facebook.com"
 // mobile one has it isn't, hence the check in App().
 private const val CHRONOLOGICAL_URL = "https://m.facebook.com/?filter=all&sk=h_chr"
 private const val CHRONOLOGICAL_WAIT_S = 12
-private const val HAS_CHRONOLOGICAL_JS = "/sk=h_chr/.test(location.search) && !!document.querySelector('[data-type=\"vscroller\"] > [role=\"tablist\"], [data-ffw-dress-feed]')"
+// Posts, that is: the tabs are there from the start, over grey boxes that may never fill.
+private const val HAS_CHRONOLOGICAL_JS =
+    "/sk=h_chr/.test(location.search) && !!document.querySelector('[data-type=\"vscroller\"] [data-tracking-duration-id]')"
 private const val WEBVIEW_STATE_KEY = "webview_state"
 private const val REFRESH_FILTER_JS = "window.__ffwRefreshAllowed && window.__ffwRefreshAllowed();"
 private const val REFRESH_DISPLAY_JS = "window.__ffwRefreshDisplay && window.__ffwRefreshDisplay();"
