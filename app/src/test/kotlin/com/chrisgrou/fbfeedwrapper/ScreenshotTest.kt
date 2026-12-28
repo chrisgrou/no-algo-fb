@@ -29,6 +29,7 @@ import com.chrisgrou.fbfeedwrapper.media.VideoSource
 import com.chrisgrou.fbfeedwrapper.page.PageBar
 import com.chrisgrou.fbfeedwrapper.page.PopupFrame
 import com.chrisgrou.fbfeedwrapper.page.SearchBar
+import com.chrisgrou.fbfeedwrapper.page.leadsToNotifications
 import com.chrisgrou.fbfeedwrapper.settings.AllowedSourcesScreen
 import com.chrisgrou.fbfeedwrapper.settings.DebugToggles
 import com.chrisgrou.fbfeedwrapper.settings.EnhancementsScreen
@@ -210,6 +211,18 @@ class ScreenshotTest {
         assertEquals(FeedView.All, again.view.value)
         assertEquals(setOf(FeedView.Mine, FeedView.Latest), again.hidden.value[Hideable.People])
         assertEquals(false, again.filterLatest.value)
+    }
+
+    @Test
+    fun backFromANotification() {
+        val list = "https://m.facebook.com/notifications"
+        val post = "https://m.facebook.com/story.php?story_fbid=1&id=2"
+        assertEquals(true, leadsToNotifications(list, post))
+        assertEquals(true, leadsToNotifications("$list/?ref=x", post))
+        // Within the list, or from one page of the post to another.
+        assertEquals(false, leadsToNotifications(list, list))
+        assertEquals(false, leadsToNotifications(post, "https://m.facebook.com/photo.php?fbid=3"))
+        assertEquals(false, leadsToNotifications(null, post))
     }
 
     @Test

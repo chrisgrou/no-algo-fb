@@ -68,6 +68,18 @@ import com.chrisgrou.fbfeedwrapper.media.VideoSource
 import com.chrisgrou.fbfeedwrapper.settings.FeedDisplayPreferences
 
 private const val IS_FEED_JS = "!!(window.__ffwIsFeedPage && window.__ffwIsFeedPage())"
+// Facebook's tabs are over its lists and its feed, never over a post or a photo. (Only looked
+// for on the way back: on the way in, the list is still there while the post is coming.)
+private const val HAS_TABS_JS =
+    "(function(){var t=document.querySelector('[role=\"tablist\"]');return !!t&&t.getBoundingClientRect().height>0})()"
+private val TABS_LOOKS_MS = longArrayOf(0, 100, 300, 800)
+
+/** Whether one step back from [current] is to the list of notifications. */
+internal fun leadsToNotifications(previous: String?, current: String?): Boolean {
+    fun isList(url: String?) = url != null && Uri.parse(url).path.orEmpty().startsWith("/notifications")
+    return isList(previous) && !isList(current)
+}
+
 private const val NOTIFICATIONS_URL = "https://m.facebook.com/notifications"
 private const val SEARCH_URL_PREFIX = "https://m.facebook.com/search/top/?q="
 
@@ -104,6 +116,8 @@ fun PageScreen(
     var deeper by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(false) }
     var zoomed by remember { mutableStateOf(false) }
+    // Not a state: only compared from one move to the next.
+    val lastAt = remember { intArrayOf(0) }
 
     fun open(url: String) {
         val view = webView ?: createPage(
@@ -130,6 +144,18 @@ fun PageScreen(
                 zoomed = false
                 // Facebook's own arrow on the post: back to the list, or on to a second feed.
                 if (kind == PageKind.Notifications && wasDeeper && !deeper) onClose()
+                // Facebook can put steps of its own between the list and the post, and then
+                // counting them doesn't tell that this is the list again.
+                if (kind == PageKind.Notifications && deeper && at < lastAt[0]) {
+                    TABS_LOOKS_MS.forEach { wait ->
+                        it.postDelayed({
+                            if (webView === it && it.isAttachedToWindow && it.copyBackForwardList().currentIndex == at) {
+                                it.evaluateJavascript(HAS_TABS_JS) { tabs -> if (tabs == "true") onClose() }
+                            }
+                        }, wait)
+                    }
+                }
+                lastAt[0] = at
                 if (deeper) it.evaluateJavascript(IS_FEED_JS) { feed -> if (feed == "true") onClose() }
             },
         ).also { webView = it }
@@ -153,7 +179,11 @@ fun PageScreen(
         }
         // The first page after the notifications is what was opened from them.
         val first = if (kind == PageKind.Notifications) listAt + 1 else 0
-        if (view != null && view.canGoBack() && view.copyBackForwardList().currentIndex > first) {
+        val pages = view?.copyBackForwardList()
+        val at = pages?.currentIndex ?: 0
+        val toList = kind == PageKind.Notifications && pages != null && at > 0 &&
+            leadsToNotifications(pages.getItemAtIndex(at - 1).url, pages.getItemAtIndex(at).url)
+        if (view != null && view.canGoBack() && at > first && !toList) {
             view.goBack()
         } else {
             onClose()

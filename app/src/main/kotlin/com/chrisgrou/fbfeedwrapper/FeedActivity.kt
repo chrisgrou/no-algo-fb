@@ -331,11 +331,16 @@ class FeedActivity : ComponentActivity() {
             web.evaluateJavascript(DUMP_NAV_REPORT_JS) { navResult ->
                 val navReport = runCatching { JSONTokener(navResult).nextValue() as String }
                     .getOrNull().orEmpty()
-                val report = listOf(filterReport, navReport).filter { it.isNotBlank() }.joinToString("\n\n")
+                val steps = web.copyBackForwardList()
+                val history = "===== PAGES GONE THROUGH =====\n" + (0 until steps.size).joinToString("\n") {
+                    val page = steps.getItemAtIndex(it)
+                    "${if (it == steps.currentIndex) ">" else " "} [$it] ${page.title} | ${page.url}"
+                }
+                val report = listOf(filterReport, navReport, history).filter { it.isNotBlank() }.joinToString("\n\n")
                 web.evaluateJavascript(DUMP_VIEWPORT_HTML_JS) { htmlResult ->
                     val html = runCatching { JSONTokener(htmlResult).nextValue() as String }
                         .getOrNull().orEmpty()
-                    if (report.isBlank() && html.isBlank()) {
+                    if (filterReport.isBlank() && navReport.isBlank() && html.isBlank()) {
                         Toast.makeText(this, "Δεν βρέθηκε περιεχόμενο", Toast.LENGTH_SHORT).show()
                         return@evaluateJavascript
                     }
