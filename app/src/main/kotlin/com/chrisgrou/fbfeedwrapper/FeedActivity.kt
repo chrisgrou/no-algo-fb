@@ -485,6 +485,7 @@ private fun App(
                 onOpenAllowedSources = { screen = Screen.AllowedSources },
                 onOpenHistory = { screen = Screen.History },
                 displayPreferences = displayPreferences,
+                dressPreferences = dressPreferences,
             )
             Screen.History -> HistoryScreen(
                 onBack = { screen = Screen.Enhancements },
@@ -667,7 +668,8 @@ private fun FbWebViewScreen(
     val topBarModEnabled by debugToggles.topBarModEnabled.collectAsState()
     val dressed by dressPreferences.on.collectAsState()
     val accent by dressPreferences.accent.collectAsState()
-    val hideTop by dressPreferences.hideTop.collectAsState()
+    val hideStories by dressPreferences.hideStories.collectAsState()
+    val hideComposer by dressPreferences.hideComposer.collectAsState()
     val dressState by dressBridge.state.collectAsState()
     val barShown by rememberBarShown(webView)
 
@@ -680,7 +682,7 @@ private fun FbWebViewScreen(
 
     // Same for dress.js: its look also depends on whether the page is dark or light, and
     // on which of the two views is chosen.
-    LaunchedEffect(dressed, accent, hideTop, filteringEnabled, dressState.dark) {
+    LaunchedEffect(dressed, accent, hideStories, hideComposer, filteringEnabled, dressState.dark) {
         webView.evaluateJavascript(REFRESH_DRESS_JS, null)
     }
 

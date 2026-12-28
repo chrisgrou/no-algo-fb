@@ -15,6 +15,7 @@ import com.chrisgrou.fbfeedwrapper.dress.FeedTopBar
 import com.chrisgrou.fbfeedwrapper.dress.SaneBookTheme
 import com.chrisgrou.fbfeedwrapper.dress.showIcon
 import com.chrisgrou.fbfeedwrapper.page.SearchBar
+import com.chrisgrou.fbfeedwrapper.settings.EnhancementsScreen
 import com.chrisgrou.fbfeedwrapper.settings.FeedDisplayPreferences
 import com.chrisgrou.fbfeedwrapper.settings.SettingsScreen
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -62,6 +63,10 @@ class ScreenshotTest {
     @Test fun appearance() = shoot("appearance", true, Accent.Blue) { AppearanceScreen({}, DressPreferences(app)) }
 
     @Test fun settings() = shoot("settings", true, Accent.Blue) { SettingsScreen({}, {}, {}, {}) }
+
+    @Test fun enhancements() = shoot("enhancements", true, Accent.Blue) {
+        EnhancementsScreen({}, {}, {}, FeedDisplayPreferences(app), DressPreferences(app))
+    }
 
     @Test
     fun look() {

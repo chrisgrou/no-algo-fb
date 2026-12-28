@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.dp
 fun AppearanceScreen(onBack: () -> Unit, preferences: DressPreferences) {
     val on by preferences.on.collectAsState()
     val accent by preferences.accent.collectAsState()
-    val hideTop by preferences.hideTop.collectAsState()
 
     BackHandler(onBack = onBack)
 
@@ -61,17 +60,10 @@ fun AppearanceScreen(onBack: () -> Unit, preferences: DressPreferences) {
         Column(Modifier.padding(padding)) {
             ListItem(
                 headlineContent = { Text("Δική μας εμφάνιση") },
-                supportingContent = { Text("Μπάρα και χρώματα του SaneBook πάνω στη σελίδα του Facebook. Κλειστό, όλα όπως πριν") },
+                supportingContent = { Text("Μπάρα και χρώματα του SaneBook πάνω στη σελίδα του Facebook. Κλειστό, μένουν του Facebook") },
                 trailingContent = { Switch(checked = on, onCheckedChange = preferences::setOn) },
             )
             Colours(accent, preferences::setAccent)
-            if (on) {
-                ListItem(
-                    headlineContent = { Text("Απόκρυψη stories και «What's on your mind»") },
-                    supportingContent = { Text("Μόνο στο ★. Στο f φαίνονται πάντα") },
-                    trailingContent = { Switch(checked = hideTop, onCheckedChange = preferences::setHideTop) },
-                )
-            }
         }
     }
 }

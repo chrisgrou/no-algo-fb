@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.asStateFlow
 private const val PREFS_NAME = "dress"
 private const val KEY_ON = "on"
 private const val KEY_ACCENT = "accent"
+private const val KEY_HIDE_STORIES = "hide_stories"
+private const val KEY_HIDE_COMPOSER = "hide_composer"
+// Both of them, in build 164.
 private const val KEY_HIDE_TOP = "hide_top"
 private const val KEY_DARK = "dark"
 
@@ -25,9 +28,12 @@ class DressPreferences(context: Context) {
     )
     val accent: StateFlow<Accent> = _accent.asStateFlow()
 
-    /** Stories and "What's on your mind", in the filtered feed. */
-    private val _hideTop = MutableStateFlow(prefs.getBoolean(KEY_HIDE_TOP, true))
-    val hideTop: StateFlow<Boolean> = _hideTop.asStateFlow()
+    // What Facebook has over the first post, in the filtered feed only.
+    private val _hideStories = MutableStateFlow(prefs.getBoolean(KEY_HIDE_STORIES, prefs.getBoolean(KEY_HIDE_TOP, true)))
+    val hideStories: StateFlow<Boolean> = _hideStories.asStateFlow()
+
+    private val _hideComposer = MutableStateFlow(prefs.getBoolean(KEY_HIDE_COMPOSER, prefs.getBoolean(KEY_HIDE_TOP, true)))
+    val hideComposer: StateFlow<Boolean> = _hideComposer.asStateFlow()
 
     /** Whether Facebook's page is dark, which is chosen on Facebook. Saved for the
      *  screens that show before the page has loaded. */
@@ -44,9 +50,14 @@ class DressPreferences(context: Context) {
         _accent.value = accent
     }
 
-    fun setHideTop(hide: Boolean) {
-        prefs.edit().putBoolean(KEY_HIDE_TOP, hide).apply()
-        _hideTop.value = hide
+    fun setHideStories(hide: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_STORIES, hide).apply()
+        _hideStories.value = hide
+    }
+
+    fun setHideComposer(hide: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_COMPOSER, hide).apply()
+        _hideComposer.value = hide
     }
 
     fun setDark(dark: Boolean) {

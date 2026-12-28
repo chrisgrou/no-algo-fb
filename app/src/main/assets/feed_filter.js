@@ -217,20 +217,33 @@
   // posts we hid — measuring showed two of them surviving the ancestor cleanup — but
   // siblings of them: spacers the framework sized for content that is no longer shown.
   //
-  // Marks are cleared and recomputed every pass, so a band that later fills with
-  // lazy-loaded content reappears instead of staying collapsed forever. Only direct
+  // A marked band is looked at again whenever something in it changed, so one that later
+  // fills with lazy-loaded content reappears instead of staying collapsed forever. Not on
+  // every pass: taking marks off and putting them back makes the browser lay out the page
+  // twice for each batch of posts, which was measurable as stutter. Only direct
   // children of the scroller are considered: that is the granularity of a band between
   // posts, and going deeper risks collapsing deliberate spacing inside a visible post.
+  var gapContents = new WeakMap();
+
+  // Enough to notice a change, without asking for a layout. Pictures count as loaded or not.
+  function contentsOf(el) {
+    var images = el.querySelectorAll('img,video');
+    var loaded = 0;
+    for (var i = 0; i < images.length; i++) if (images[i].complete !== false && images[i].naturalWidth !== 0) loaded++;
+    return el.querySelectorAll('*').length + '/' + el.textContent.length + '/' + loaded;
+  }
+
   function collapseGaps(scroller) {
     if (!scroller) return 0;
-
-    var stale = scroller.querySelectorAll('[' + GAP_ATTR + '="1"]');
-    for (var i = 0; i < stale.length; i++) stale[i].removeAttribute(GAP_ATTR);
 
     var collapsed = 0;
     for (var j = 0; j < scroller.children.length; j++) {
       var child = scroller.children[j];
       if (child.hasAttribute(HIDDEN_ATTR) || child.hasAttribute(HAS_CONTENT_ATTR)) continue;
+      if (child.hasAttribute(GAP_ATTR)) {
+        if (gapContents.get(child) === contentsOf(child)) { collapsed++; continue; }
+        child.removeAttribute(GAP_ATTR);
+      }
       if (child.getBoundingClientRect().height < 40) continue;
       if (!isVisuallyEmpty(child)) {
         // Real content doesn't later become empty, so this child never needs
@@ -239,6 +252,7 @@
         continue;
       }
       child.setAttribute(GAP_ATTR, '1');
+      gapContents.set(child, contentsOf(child));
       collapsed++;
     }
     return collapsed;
@@ -248,22 +262,27 @@
   // margin-top:2px, a sibling of the post container) that stays behind when the post is
   // hidden. Individually it is ~3px, but a feed that hides most of its posts stacks them
   // — a run of ~17 hidden posts left a ~50px black band between two visible ones. Hides
-  // the separator in front of each hidden post (or hidden wrapper); recomputed every
-  // pass so unhiding a post brings its separator back.
+  // the separator in front of each hidden post (or hidden wrapper); worked out on every
+  // pass so unhiding a post brings its separator back, but only what differs is touched.
   function collapseSeparators() {
-    var stale = document.querySelectorAll('[' + SEP_ATTR + '="1"]');
-    for (var i = 0; i < stale.length; i++) stale[i].removeAttribute(SEP_ATTR);
-
+    var wanted = new Set();
     var hidden = document.querySelectorAll('[' + HIDDEN_ATTR + '="1"]');
     for (var j = 0; j < hidden.length; j++) {
       var el = hidden[j];
       if (el.parentElement && el.parentElement.hasAttribute(HIDDEN_ATTR)) continue;
       var prev = el.previousElementSibling;
-      if (!prev || prev.hasAttribute(HIDDEN_ATTR) || prev.hasAttribute(SEP_ATTR)) continue;
-      if ((prev.innerText || '').trim() !== '') continue;
-      if (prev.getBoundingClientRect().height > 8) continue;
-      prev.setAttribute(SEP_ATTR, '1');
+      if (!prev || prev.hasAttribute(HIDDEN_ATTR)) continue;
+      if (prev.textContent.trim() !== '') continue;
+      if (!prev.hasAttribute(SEP_ATTR) && prev.getBoundingClientRect().height > 8) continue;
+      wanted.add(prev);
     }
+    var marked = document.querySelectorAll('[' + SEP_ATTR + '="1"]');
+    for (var i = 0; i < marked.length; i++) {
+      if (!wanted.has(marked[i])) marked[i].removeAttribute(SEP_ATTR);
+    }
+    wanted.forEach(function (sep) {
+      if (!sep.hasAttribute(SEP_ATTR)) sep.setAttribute(SEP_ATTR, '1');
+    });
   }
 
   // force=true (only from __ffwRefreshAllowed) re-decides every post, since a changed
@@ -334,16 +353,23 @@
   }
 
   // With most of the feed filtered out the page can end up only a screen or two long
-  // (an on-device capture: 61 of 126 post containers hidden, none from the allow-list,
-  // blank feed). Facebook loads more posts only when the bottom is scrolled near, and
-  // hidden posts take no height, so nothing ever triggers it. When what's left below
-  // the viewport is short, nudge the page to its bottom so Facebook fetches the next
-  // batch; the attempt counter resets whenever the post count grows, and gives up
-  // after a run of attempts that brought nothing.
+  // (on-device captures: 1 of 9 posts from the allow-list, 2 of 37, 12 of 32; the rest ads,
+  // suggestions and everyone else). Facebook loads more only when the bottom is scrolled
+  // near, and hidden posts take no height, so after a batch with nothing in it there is
+  // nothing left to scroll and nothing triggers the next one. When what's left below the
+  // viewport is short, the page is nudged so that Facebook fetches the next batch.
+  //
+  // Only as an extension of the user's own scrolling: after MAX_BATCHES batches, or
+  // MAX_LOAD_MORE_ATTEMPTS nudges that brought nothing, it stops until the next touch. A
+  // page left alone must not go on loading by itself.
   var loadMoreTimer = null;
   var loadMoreAttempts = 0;
+  var batches = 0;
   var lastPostCount = 0;
-  var MAX_LOAD_MORE_ATTEMPTS = 12;
+  var MAX_LOAD_MORE_ATTEMPTS = 5;
+  var MAX_BATCHES = 10;
+  var RETRY_MS = 1500;
+  var SETTLE_MS = 250;
 
   function visibleContentBottom() {
     var bottom = 0;
@@ -360,12 +386,27 @@
   // The nudge must be invisible: a first version scrolled all the way to the bottom of
   // the page (and, on a short page, past the first post) and was reported as weird
   // downward scrolling right after opening the app. Now it only moves the page by a few
-  // pixels, and only while the user is not touching it.
-  var lastInteractionAt = 0;
-  function noteInteraction() { lastInteractionAt = Date.now(); }
-  ['touchstart', 'touchmove', 'wheel', 'keydown'].forEach(function (type) {
-    window.addEventListener(type, noteInteraction, { passive: true, capture: true });
+  // pixels, and only while nobody is moving it: no finger down, and no fling going on.
+  // (It used to wait for 2s without a touch, which every new flick at the end of the feed
+  // started over — the feed looked stuck exactly while the user was asking for more.)
+  var fingers = 0;
+  var lastScrollAt = 0;
+  var nudging = false;
+
+  function noteTouch(e) {
+    fingers = e.touches ? e.touches.length : 0;
+    loadMoreAttempts = 0;
+    batches = 0;
+    scheduleLoadMore();
+  }
+  ['touchstart', 'touchend', 'touchcancel'].forEach(function (type) {
+    window.addEventListener(type, noteTouch, { passive: true, capture: true });
   });
+  window.addEventListener('scroll', function () {
+    if (nudging) return;
+    lastScrollAt = Date.now();
+    scheduleLoadMore();
+  }, { passive: true, capture: true });
   var NUDGE_PX = 3;
 
   function removeSpacer() {
@@ -378,6 +419,7 @@
   // by a few pixels, so a real (tiny) scroll and back produces the events Facebook's
   // own loader watches for.
   function nudgeScroll() {
+    nudging = true;
     removeSpacer();
     var docH = document.documentElement.scrollHeight;
     var spacer = document.createElement('div');
@@ -397,34 +439,72 @@
       // Only put the page back if the user hasn't moved it themselves in the meantime.
       if (Math.abs(window.scrollY - (y + delta)) <= 1) window.scrollTo(0, y);
       removeSpacer();
+      setTimeout(function () { nudging = false; }, 50);
     }, 250);
   }
 
   function maybeLoadMore() {
     loadMoreTimer = null;
-    if (!filteringEnabled() || allowed.size === 0) return;
-    if (feedScopeGuardEnabled() && !isFeedPage()) return;
+    if (!filteringEnabled() || allowed.size === 0 || (feedScopeGuardEnabled() && !isFeedPage())) {
+      showLoading(null);
+      return;
+    }
     var count = document.querySelectorAll(POST_SELECTOR).length;
-    if (count > lastPostCount) loadMoreAttempts = 0;
+    if (count > lastPostCount) {
+      loadMoreAttempts = 0;
+      batches++;
+    }
     lastPostCount = count;
-    if (visibleContentBottom() - window.innerHeight > window.innerHeight) return;
-    if (loadMoreAttempts >= MAX_LOAD_MORE_ATTEMPTS) return;
-    if (Date.now() - lastInteractionAt < 2000) {
-      loadMoreTimer = setTimeout(maybeLoadMore, 1000);
+    var left = visibleContentBottom() - window.innerHeight;
+    if (left > window.innerHeight) {
+      showLoading(null);
+      return;
+    }
+    if (loadMoreAttempts >= MAX_LOAD_MORE_ATTEMPTS || batches >= MAX_BATCHES) {
+      showLoading(left < 120 ? 'Τίποτα άλλο από τις πηγές σου. Κύλησε για να ξαναψάξω' : null);
+      return;
+    }
+    showLoading(left < 120 ? 'Ψάχνω κι άλλα από τις πηγές σου…' : null);
+    if (fingers > 0 || nudging || Date.now() - lastScrollAt < SETTLE_MS) {
+      loadMoreTimer = setTimeout(maybeLoadMore, SETTLE_MS);
       return;
     }
     loadMoreAttempts++;
     if (window.__ffwLog) {
-      window.__ffwLog('load-more: attempt ' + loadMoreAttempts + ' posts=' + count +
-        ' bottom=' + Math.round(visibleContentBottom()) + ' docH=' + document.documentElement.scrollHeight);
+      window.__ffwLog('load-more: attempt ' + loadMoreAttempts + ' batch ' + batches + ' posts=' + count +
+        ' bottom=' + Math.round(left + window.innerHeight) + ' docH=' + document.documentElement.scrollHeight);
     }
     nudgeScroll();
-    loadMoreTimer = setTimeout(maybeLoadMore, 1500);
+    loadMoreTimer = setTimeout(maybeLoadMore, RETRY_MS);
   }
 
+  // After new posts there is nothing to wait out: the next look is at once.
   function scheduleLoadMore() {
-    if (loadMoreTimer) return;
-    loadMoreTimer = setTimeout(maybeLoadMore, 800);
+    if (loadMoreTimer) {
+      if (document.querySelectorAll(POST_SELECTOR).length <= lastPostCount) return;
+      clearTimeout(loadMoreTimer);
+    }
+    loadMoreTimer = setTimeout(maybeLoadMore, SETTLE_MS);
+  }
+
+  // Says at the end of the feed what is going on, instead of looking stuck.
+  var loading = null;
+
+  function showLoading(text) {
+    if (!text) {
+      if (loading) loading.style.display = 'none';
+      return;
+    }
+    if (!loading || !loading.isConnected) {
+      loading = document.createElement('div');
+      loading.id = '__ffwLoading';
+      loading.style.cssText = 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:999998;' +
+        'max-width:80%;padding:8px 16px;border-radius:18px;background:rgba(35,41,48,0.94);color:#e4e6eb;' +
+        'font:500 13px/18px Roboto,sans-serif;text-align:center;pointer-events:none;';
+      document.body.appendChild(loading);
+    }
+    if (loading.textContent !== text) loading.textContent = text;
+    loading.style.display = 'block';
   }
 
   window.__ffwRefreshAllowed = function () {

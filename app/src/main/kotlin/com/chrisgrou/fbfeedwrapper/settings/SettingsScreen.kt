@@ -55,6 +55,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chrisgrou.fbfeedwrapper.BuildConfig
+import com.chrisgrou.fbfeedwrapper.dress.DressPreferences
 import com.chrisgrou.fbfeedwrapper.update.UpdateDialogHost
 import com.chrisgrou.fbfeedwrapper.update.UpdateState
 import com.chrisgrou.fbfeedwrapper.update.UpdateViewModel
@@ -101,7 +102,7 @@ fun SettingsScreen(
             item {
                 ListItem(
                     headlineContent = { Text("Εμφάνιση") },
-                    supportingContent = { Text("Μπάρα, χρώμα, εικονίδιο, stories") },
+                    supportingContent = { Text("Μπάρα, χρώμα, εικονίδιο") },
                     leadingContent = { Icon(Icons.Filled.Palette, contentDescription = null) },
                     trailingContent = { Icon(Icons.Filled.ChevronRight, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenAppearance),
@@ -157,11 +158,14 @@ fun EnhancementsScreen(
     onOpenAllowedSources: () -> Unit,
     onOpenHistory: () -> Unit,
     displayPreferences: FeedDisplayPreferences,
+    dressPreferences: DressPreferences,
 ) {
     val hideReactions by displayPreferences.hideReactions.collectAsState()
     val hideSuggested by displayPreferences.hideSuggested.collectAsState()
     val hidePeopleYouMayKnow by displayPreferences.hidePeopleYouMayKnow.collectAsState()
     val hideCreators by displayPreferences.hideCreators.collectAsState()
+    val hideStories by dressPreferences.hideStories.collectAsState()
+    val hideComposer by dressPreferences.hideComposer.collectAsState()
     val showScrollTopButton by displayPreferences.showScrollTopButton.collectAsState()
     val showPostNavButtons by displayPreferences.showPostNavButtons.collectAsState()
     val buttonSize by displayPreferences.buttonSize.collectAsState()
@@ -228,6 +232,28 @@ fun EnhancementsScreen(
                         Switch(
                             checked = hideCreators,
                             onCheckedChange = displayPreferences::setHideCreators,
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                ListItem(
+                    headlineContent = { Text("Απόκρυψη stories") },
+                    supportingContent = { Text("Μόνο στο ★. Στο f φαίνονται πάντα") },
+                    trailingContent = {
+                        Switch(
+                            checked = hideStories,
+                            onCheckedChange = dressPreferences::setHideStories,
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                ListItem(
+                    headlineContent = { Text("Απόκρυψη νέας δημοσίευσης") },
+                    supportingContent = { Text("Το πεδίο «What's on your mind» στην κορυφή. Μόνο στο ★") },
+                    trailingContent = {
+                        Switch(
+                            checked = hideComposer,
+                            onCheckedChange = dressPreferences::setHideComposer,
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),

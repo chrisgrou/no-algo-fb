@@ -39,7 +39,8 @@ class DressBridge(
             .put("on", preferences.on.value)
             .put("bar", bar)
             .put("mine", displayPreferences.filteringEnabled.value)
-            .put("hideTop", preferences.hideTop.value)
+            .put("hideStories", preferences.hideStories.value)
+            .put("hideComposer", preferences.hideComposer.value)
             .put("accent", hex(if (dark) accent.dark else accent.light))
             // Under white text, so the deep one in either theme.
             .put("strong", hex(accent.light))

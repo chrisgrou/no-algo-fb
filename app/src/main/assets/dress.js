@@ -72,7 +72,6 @@
 
   // Rules already turned into ours, by <style> element: they are only ever added to.
   var seen = new WeakMap();
-  var painted = [];
   var lastLook = '';
 
   function repaint(rule, colors) {
@@ -110,53 +109,61 @@
     // Badges on stories get their colour through a variable.
     css.push('html [style*="--nbc:#0866ff"]{--nbc:' + colors.strong + '!important}');
     css.push('#__ffwPrevPostButton,#__ffwNextPostButton{color:' + colors.accent + '!important}');
-    // Marked rows and the bar's room, only while the bar is there.
-    css.push('html[data-ffw-bar="mine"] [' + ROW + '],html[data-ffw-bar="page"] [' + ROW + ']{display:none!important}');
+    // The bar's room, only while the bar is there.
     css.push('html[data-ffw-bar="mine"] [' + SCROLLER + '],html[data-ffw-bar="all"] [' + SCROLLER + ']{padding-top:' + BAR_HEIGHT + 'px!important}');
     return css.join('\n');
   }
 
-  function sheet() {
-    var el = document.getElementById('ffw-dress-style');
+  function sheet(id) {
+    var el = document.getElementById(id);
     if (!el) {
       el = document.createElement('style');
-      el.id = 'ffw-dress-style';
+      el.id = id;
       (document.head || root).appendChild(el);
     }
     return el;
   }
 
+  // Apart from the looks: stories and the new-post field hide with those switched off too.
+  function rowRules() {
+    var el = sheet('ffw-rows-style');
+    if (el.textContent) return;
+    el.textContent =
+      'html[data-ffw-bar="mine"] [' + ROW + '="bar"],html[data-ffw-bar="page"] [' + ROW + '="bar"],' +
+      'html[data-ffw-mine] [' + ROW + '="top"]{display:none!important}';
+  }
+
   function paint(colors) {
-    var fresh = false;
     var key = colors.accent + colors.strong;
+    var target = sheet('ffw-dress-style');
     if (key !== lastLook) {
       lastLook = key;
       seen = new WeakMap();
-      painted = [];
-      fresh = true;
+      target.textContent = fixedRules(colors);
     }
     var styles = document.querySelectorAll('style');
     for (var i = 0; i < styles.length; i++) {
       var el = styles[i];
-      if (el.id === 'ffw-dress-style' || !el.sheet) continue;
+      if (el.id.indexOf('ffw-') === 0 || !el.sheet) continue;
       var rules;
       try { rules = el.sheet.cssRules; } catch (e) { continue; }
       for (var j = seen.get(el) || 0; j < rules.length; j++) {
         var ours = repaint(rules[j], colors);
-        if (ours) { painted.push(ours); fresh = true; }
+        // Added one by one: writing the whole sheet anew has the browser work out the
+        // colours of everything on the page again, for every batch of posts.
+        if (ours) target.sheet.insertRule(ours, target.sheet.cssRules.length);
       }
       seen.set(el, rules.length);
     }
-    var target = sheet();
-    if (fresh || !target.textContent) target.textContent = fixedRules(colors) + '\n' + painted.join('\n');
   }
 
-  function mark(row) {
-    if (row && !row.hasAttribute(ROW)) row.setAttribute(ROW, '1');
+  function mark(row, kind) {
+    if (row.getAttribute(ROW) !== kind) row.setAttribute(ROW, kind);
   }
 
-  // Everything Facebook puts over the first post, except what isn't recognised.
-  function markRows(scroller, hideTop) {
+  // What Facebook puts over the first post: "bar" its own bars, "top" what the user chose
+  // to hide. Anything not recognised is left alone.
+  function markRows(scroller, colors) {
     var rows = scroller.children;
     var tabsAt = -1;
     for (var i = 0; i < rows.length; i++) {
@@ -166,10 +173,10 @@
     }
     if (tabsAt < 0) return;
     // nav_bar_watchdog.js forces this row visible, which would win over our rule.
-    rows[tabsAt].style.removeProperty('display');
-    mark(rows[tabsAt]);
+    if (colors.on) rows[tabsAt].style.removeProperty('display');
+    mark(rows[tabsAt], 'bar');
     var logo = rows[tabsAt - 1];
-    if (logo && logo.querySelector('[role="button"]') && !logo.querySelector('[data-tracking-duration-id]')) mark(logo);
+    if (logo && logo.querySelector('[role="button"]') && !logo.querySelector('[data-tracking-duration-id]')) mark(logo, 'bar');
     for (var j = tabsAt + 1; j < rows.length && j < tabsAt + 8; j++) {
       var row = rows[j];
       if (row.querySelector('[data-tracking-duration-id]')) break;
@@ -177,7 +184,7 @@
       var stories = !!row.querySelector('.hscroller') &&
         !!row.querySelector('[aria-label*="story" i],[aria-label*="ιστορί" i]');
       if (!composer && !stories) continue;
-      if (hideTop) mark(row);
+      if (composer ? colors.hideComposer : colors.hideStories) mark(row, 'top');
       else row.removeAttribute(ROW);
     }
   }
@@ -242,8 +249,19 @@
     lastLook = '';
   }
 
+  var onFeed = false;
+
   function dress() {
     var colors = look();
+    onFeed = isFeedPage();
+    var scroller = colors && onFeed ? feedScroller() : null;
+    if (scroller && colors.mine) {
+      rowRules();
+      markRows(scroller, colors);
+      root.setAttribute('data-ffw-mine', '1');
+    } else {
+      root.removeAttribute('data-ffw-mine');
+    }
     if (!colors || !colors.on) {
       undress();
       report({ feed: false, dark: !!document.querySelector('.dark-mode'), unread: 0 });
@@ -252,17 +270,18 @@
     paint(colors);
     if (!colors.bar) {
       var page = feedScroller();
-      if (page) markRows(page, false);
+      if (page) {
+        rowRules();
+        markRows(page, colors);
+      }
       setBar(page ? 'page' : null);
       report({ feed: false, dark: !!document.querySelector('.dark-mode'), unread: 0 });
       return;
     }
-    var scroller = isFeedPage() ? feedScroller() : null;
     var shown = !!scroller && feedOnTop(scroller);
     if (shown) wasOnTop = true;
     if (scroller && (wasOnTop || Date.now() - since < 5000)) {
       if (!scroller.hasAttribute(SCROLLER)) scroller.setAttribute(SCROLLER, '1');
-      if (colors.mine) markRows(scroller, colors.hideTop);
       setBar(colors.mine ? 'mine' : 'all');
     } else {
       setBar(null);
@@ -280,17 +299,26 @@
       dress();
     } catch (e) {
       // Half a dress is worse than none.
-      try { undress(); report({ feed: false, dark: true, unread: 0 }); } catch (e2) { /* nothing left to do */ }
+      try { root.removeAttribute('data-ffw-mine'); undress(); report({ feed: false, dark: true, unread: 0 }); } catch (e2) { /* nothing left to do */ }
     }
   }
 
   window.__ffwDress = safely;
   safely();
 
+  // While posts stream in only their colours are new; the rest is looked at when the page
+  // turned into another one, and twice a second below.
+  function onMutation() {
+    var colors = look();
+    var settled = colors && colors.on && root.hasAttribute('data-ffw-bar') && isFeedPage() === onFeed;
+    if (!settled) { safely(); return; }
+    try { paint(colors); } catch (e) { safely(); }
+  }
+
   var timer = null;
   new MutationObserver(function () {
     if (timer) return;
-    timer = setTimeout(function () { timer = null; safely(); }, 100);
+    timer = setTimeout(function () { timer = null; onMutation(); }, 100);
   }).observe(root, { childList: true, subtree: true });
 
   // Opening and leaving a post changes the title and address, which isn't a mutation
