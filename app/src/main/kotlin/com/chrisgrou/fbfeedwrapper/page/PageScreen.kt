@@ -46,6 +46,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -125,6 +126,10 @@ fun PageScreen(
     LaunchedEffect(Unit) { if (kind == PageKind.Notifications) open(NOTIFICATIONS_URL) }
 
     webView?.let { view -> KeepWithActivity(view) }
+
+    // As in the feed: a page on its way is white by itself.
+    val pageColor = MaterialTheme.colorScheme.background
+    LaunchedEffect(webView, pageColor) { webView?.setBackgroundColor(pageColor.toArgb()) }
 
     fun back() {
         val view = webView

@@ -109,6 +109,13 @@ class ScreenshotTest {
         bridge.report("""{"feed":true,"feeds":true,"dark":true,"unread":null}""")
         assertEquals(4, bridge.state.value.unread)
         assertEquals(true, bridge.state.value.feeds)
+        // A page on its way doesn't change the colours, only one known to be light.
+        bridge.report("""{"feed":false,"dark":null,"unread":null}""")
+        assertEquals(true, bridge.state.value.dark && dress.dark.value)
+        bridge.report("""{"feed":false,"dark":false,"unread":null}""")
+        assertEquals(false, bridge.state.value.dark || dress.dark.value)
+        bridge.report("""{"feed":false,"dark":null,"unread":null}""")
+        assertEquals(false, bridge.state.value.dark || dress.dark.value)
     }
 
     /** What each view hides, starting from the switches of builds up to 181. */

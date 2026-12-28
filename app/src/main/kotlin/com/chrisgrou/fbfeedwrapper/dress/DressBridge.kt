@@ -61,7 +61,14 @@ class DressBridge(
     @JavascriptInterface
     fun report(json: String) {
         val said = runCatching { JSONObject(json) }.getOrNull() ?: return
-        val state = DressState(said.optBoolean("feed"), said.optBoolean("feeds"), said.optBoolean("dark", true), said.optInt("unread", _state.value.unread))
+        val before = _state.value
+        val state = DressState(
+            feed = said.optBoolean("feed"),
+            feeds = said.optBoolean("feeds"),
+            // Not said while the page is on its way.
+            dark = if (said.isNull("dark")) before.dark else said.optBoolean("dark"),
+            unread = said.optInt("unread", before.unread),
+        )
         _state.value = state
         preferences.setDark(state.dark)
     }

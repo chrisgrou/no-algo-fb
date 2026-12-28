@@ -241,6 +241,22 @@
     return onTop;
   }
 
+  // Dark is a class on Facebook's screen, so an empty page has none and neither has a first
+  // skeleton. Only a page that stays without it is light. Null is for "can't tell yet": the
+  // app keeps the colours it has, or all of it would turn white with every page on its way.
+  var lightSince = 0;
+
+  function darkness() {
+    var screens = document.getElementById('screen-root');
+    var dark = !!document.querySelector('.dark-mode');
+    if (dark || document.readyState !== 'complete' || (screens && !screens.firstElementChild)) {
+      lightSince = 0;
+      return dark || null;
+    }
+    if (!lightSince) lightSince = Date.now();
+    return Date.now() - lightSince < 2000 ? null : false;
+  }
+
   var lastReport = '';
 
   function report(state) {
@@ -287,7 +303,7 @@
     if (!colors || !colors.on) {
       undress();
       window.__ffwFeedShown = null;
-      report({ feed: false, dark: !!document.querySelector('.dark-mode'), unread: 0 });
+      report({ feed: false, dark: darkness(), unread: 0 });
       return;
     }
     paint(colors);
@@ -299,7 +315,7 @@
       }
       setBar(page ? 'page' : null);
       window.__ffwFeedShown = null;
-      report({ feed: false, dark: !!document.querySelector('.dark-mode'), unread: 0 });
+      report({ feed: false, dark: darkness(), unread: 0 });
       return;
     }
     var shown = !!scroller && feedOnTop(scroller);
@@ -318,7 +334,7 @@
     report({
       feed: window.__ffwFeedShown,
       feeds: !!chronological && shown,
-      dark: !!document.querySelector('.dark-mode'),
+      dark: darkness(),
       unread: unread(),
     });
   }
@@ -328,7 +344,7 @@
       dress();
     } catch (e) {
       // Half a dress is worse than none.
-      try { root.removeAttribute('data-ffw-top'); undress(); window.__ffwFeedShown = null; report({ feed: false, dark: true, unread: 0 }); } catch (e2) { /* nothing left to do */ }
+      try { root.removeAttribute('data-ffw-top'); undress(); window.__ffwFeedShown = null; report({ feed: false, dark: null, unread: 0 }); } catch (e2) { /* nothing left to do */ }
     }
   }
 

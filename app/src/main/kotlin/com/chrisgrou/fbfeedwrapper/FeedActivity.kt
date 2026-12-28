@@ -38,6 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
@@ -718,6 +720,10 @@ private fun FbWebViewScreen(
     LaunchedEffect(dressed, accent, hidden, view, dressState.dark) {
         webView.evaluateJavascript(REFRESH_DRESS_JS, null)
     }
+
+    // Facebook's page has no colour of its own until it is there, and a WebView is white.
+    val pageColor = if (dressed) MaterialTheme.colorScheme.background else Color.White
+    LaunchedEffect(webView, pageColor) { webView.setBackgroundColor(pageColor.toArgb()) }
 
     // Re-applies feed_display.js's hide/show state whenever the user flips a display
     // toggle in Settings — including the first composition after navigating back to
