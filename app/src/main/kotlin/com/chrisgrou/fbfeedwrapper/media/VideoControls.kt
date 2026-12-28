@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,18 +20,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Comment
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Forward10
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -73,8 +74,8 @@ private val SCRIM = Color.Black.copy(alpha = 0.45f)
 /**
  * Touch controls for a full-screen video. Tap shows or hides them, double tap on a side
  * jumps ten seconds, swiping sideways moves through the video, holding plays at double
- * speed and swiping down closes. Everything with a button sits in the middle or along the
- * bottom, where a thumb reaches. [saving] is how much of it is saved, while that lasts.
+ * speed and swiping down closes. The buttons are along the top, the less used
+ * ones in a menu. [saving] is how much of it is saved, while that lasts.
  */
 @Composable
 fun VideoControls(
@@ -95,6 +96,7 @@ fun VideoControls(
     var duration by remember { mutableLongStateOf(0L) }
     var muted by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(1f) }
+    var menu by remember { mutableStateOf(false) }
     var holding by remember { mutableStateOf(false) }
     // Where a drag, on the picture or the bar, would land; the video follows on release.
     var dragTarget by remember { mutableStateOf<Long?>(null) }
@@ -122,8 +124,8 @@ fun VideoControls(
             delay(TICK_MS)
         }
     }
-    LaunchedEffect(visible, playing, touches, dragTarget != null) {
-        if (visible && playing && dragTarget == null) {
+    LaunchedEffect(visible, playing, touches, menu, dragTarget != null) {
+        if (visible && playing && !menu && dragTarget == null) {
             delay(HIDE_AFTER_MS)
             visible = false
         }
@@ -223,12 +225,58 @@ fun VideoControls(
     ) {
         AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.3f))) {
-                RoundButton(
-                    Icons.Filled.Close,
-                    "Κλείσιμο",
-                    onClick = onClose,
-                    modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
-                )
+                Row(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    RoundButton(Icons.Filled.Close, "Κλείσιμο", onClose)
+                    Spacer(Modifier.weight(1f))
+                    TextButton("${speed.toString().removeSuffix(".0")}×", "Ταχύτητα") {
+                        speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.size]
+                        player.setPlaybackSpeed(speed)
+                        touches++
+                    }
+                    RoundButton(
+                        if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                        if (muted) "Με ήχο" else "Χωρίς ήχο",
+                        {
+                            muted = !muted
+                            player.volume = if (muted) 0f else 1f
+                            touches++
+                        },
+                    )
+                    if (saving == null) {
+                        RoundButton(Icons.Filled.Download, "Λήψη", {
+                            touches++
+                            onSave()
+                        })
+                    } else {
+                        TextButton("$saving%", "Κατεβαίνει") { touches++ }
+                    }
+                    Box {
+                        RoundButton(Icons.Filled.MoreVert, "Περισσότερα", { menu = true })
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Άνοιγμα στο Facebook") },
+                                onClick = {
+                                    menu = false
+                                    onOpenOnFacebook()
+                                },
+                            )
+                            if (onOpenElsewhere != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Άνοιγμα με άλλο player") },
+                                    onClick = {
+                                        menu = false
+                                        player.pause()
+                                        onOpenElsewhere()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
                 Row(
                     Modifier.align(Alignment.Center),
                     verticalAlignment = Alignment.CenterVertically,
@@ -274,35 +322,6 @@ fun VideoControls(
                         )
                         TimeText(duration)
                     }
-                    Row(Modifier.fillMaxWidth()) {
-                        val item = Modifier.weight(1f)
-                        LabelledButton(Icons.Filled.Speed, "${speed.toString().removeSuffix(".0")}×", item) {
-                            speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.size]
-                            player.setPlaybackSpeed(speed)
-                            touches++
-                        }
-                        LabelledButton(
-                            if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                            if (muted) "Σίγαση" else "Ήχος",
-                            item,
-                        ) {
-                            muted = !muted
-                            player.volume = if (muted) 0f else 1f
-                            touches++
-                        }
-                        LabelledButton(Icons.Filled.Download, if (saving == null) "Λήψη" else "$saving%", item) {
-                            touches++
-                            if (saving == null) onSave()
-                        }
-                        // For what is said about it, and to say something.
-                        LabelledButton(Icons.Filled.Comment, "Facebook", item, onOpenOnFacebook)
-                        if (onOpenElsewhere != null) {
-                            LabelledButton(Icons.Filled.OpenInNew, "Άλλος player", item) {
-                                player.pause()
-                                onOpenElsewhere()
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -336,15 +355,18 @@ private fun RoundButton(
     }
 }
 
+/** As the round ones beside it, with a value in place of an icon. */
 @Composable
-private fun LabelledButton(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+private fun TextButton(text: String, description: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(52.dp)
+            .clip(CircleShape)
+            .background(SCRIM)
+            .clickable(onClickLabel = description, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Text(text, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1)
     }
 }
 

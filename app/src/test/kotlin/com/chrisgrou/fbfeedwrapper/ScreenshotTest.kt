@@ -12,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.media3.common.Player
 import com.chrisgrou.fbfeedwrapper.debug.DebugButton
 import com.chrisgrou.fbfeedwrapper.dress.Accent
@@ -108,6 +110,10 @@ class ScreenshotTest {
 
     @Test fun playerSaving() = shoot("player-saving", true, Accent.Blue) {
         Box(Modifier.background(Color(0xFF3A4A5A))) { VideoControls(stoppedPlayer(), 34, {}, {}, {}, {}) }
+    }.also {
+        compose.onNodeWithContentDescription("Περισσότερα").performClick()
+        compose.waitForIdle()
+        captureScreenRoboImage("build/shots/player-menu.png")
     }
 
     /** At 0:42 of 1:52. */
