@@ -154,6 +154,12 @@
     }
     var link = post.querySelector(LINK_SELECTOR);
     if (link) {
+      // Facebook's "Feeds" (the chronological one) writes "person ► group" instead.
+      var arrow = link.nextSibling;
+      if (arrow && arrow.nextSibling && /^[►▶▸]$/.test((arrow.textContent || '').trim())) {
+        var into = normalizeName(arrow.nextSibling.textContent || '');
+        if (into) return into;
+      }
       var text = normalizeName(link.textContent || '');
       if (text) return text;
     }
@@ -237,7 +243,8 @@
     if (!scroller) return 0;
 
     var collapsed = 0;
-    for (var j = 0; j < scroller.children.length; j++) {
+    var end = loaderStart(scroller);
+    for (var j = 0; j < end; j++) {
       var child = scroller.children[j];
       if (child.hasAttribute(HIDDEN_ATTR) || child.hasAttribute(HAS_CONTENT_ATTR)) continue;
       if (child.hasAttribute(GAP_ATTR)) {
@@ -341,6 +348,8 @@
       if (!occupiesSpace(hiddenPosts[j])) verifiedHidden++;
     }
 
+    // One more batch may have been on its way, with a loader of its own.
+    if (restedHeight) restLoader(true);
     var gapsCollapsed = collapseGaps(scroller);
     collapseSeparators();
     console.log('[ffw] posts:', considered, '| sources:', resolved, '| hidden:', hiddenCount,
@@ -376,6 +385,51 @@
   var NEAR = 1;
   var SETTLE_MS = 250;
 
+  // What comes after the last post is Facebook's own loader: a grey post or a spinner, with
+  // no text, and the next posts are fetched when it is seen (on-device captures:
+  // data-on-first-visibility-action-id, data-on-visible-percentage). It used to be taken
+  // for an empty band and hidden, over and over: the page jumped at the end of the feed,
+  // and Facebook was kept from loading.
+  function loaderStart(scroller) {
+    var rows = scroller.children;
+    var i = rows.length;
+    while (i > 0 && !rows[i - 1].matches(POST_SELECTOR) && !rows[i - 1].querySelector(POST_SELECTOR)) i--;
+    return i;
+  }
+
+  // Seen by nobody it would go on loading by itself, when nothing of what comes is wanted.
+  // So after MAX_BATCHES it is put away until the next touch, its room left as it was.
+  var restedHeight = 0;
+  function restLoader(rest) {
+    if (!rest && !restedHeight) return;
+    var scroller = document.querySelector(SCROLLER_SELECTOR);
+    if (!scroller) return;
+    var rows = scroller.children;
+    var room = 0;
+    for (var i = loaderStart(scroller); i < rows.length; i++) {
+      if (!rest) {
+        rows[i].removeAttribute(GAP_ATTR);
+        continue;
+      }
+      var height = rows[i].getBoundingClientRect().height;
+      if (height < 40) continue;
+      rows[i].setAttribute(GAP_ATTR, '1');
+      room += height;
+    }
+    if (!rest) restedHeight = 0;
+    else if (room) restedHeight = room;
+    scroller.style.paddingBottom = restedHeight ? restedHeight + 'px' : '';
+  }
+
+  function hasLoader() {
+    var scroller = document.querySelector(SCROLLER_SELECTOR);
+    if (!scroller) return false;
+    for (var i = loaderStart(scroller); i < scroller.children.length; i++) {
+      if (scroller.children[i].getBoundingClientRect().height >= 40) return true;
+    }
+    return false;
+  }
+
   function visibleContentBottom() {
     var bottom = 0;
     var scroller = document.querySelector(SCROLLER_SELECTOR);
@@ -402,6 +456,7 @@
     fingers = e.touches ? e.touches.length : 0;
     loadMoreAttempts = 0;
     batches = 0;
+    restLoader(false);
     scheduleLoadMore();
   }
   ['touchstart', 'touchend', 'touchcancel'].forEach(function (type) {
@@ -438,12 +493,16 @@
     var maxY = document.documentElement.scrollHeight - window.innerHeight;
     var delta = y + NUDGE_PX <= maxY ? NUDGE_PX : -NUDGE_PX;
     window.scrollTo(0, y + delta);
+    var held = document.querySelector(SCROLLER_SELECTOR);
+    // What is on the screen stays where it is meanwhile.
+    if (held) held.style.transform = 'translateY(' + delta + 'px)';
     var sc = document.querySelector(SCROLLER_SELECTOR);
     if (sc) sc.dispatchEvent(new Event('scroll'));
     window.dispatchEvent(new Event('scroll'));
     setTimeout(function () {
       // Only put the page back if the user hasn't moved it themselves in the meantime.
       if (Math.abs(window.scrollY - (y + delta)) <= 1) window.scrollTo(0, y);
+      if (held) held.style.transform = '';
       removeSpacer();
       setTimeout(function () { nudging = false; }, 50);
     }, 250);
@@ -473,6 +532,7 @@
       return;
     }
     if (loadMoreAttempts >= MAX_LOAD_MORE_ATTEMPTS || batches >= MAX_BATCHES) {
+      if (batches >= MAX_BATCHES) restLoader(true);
       showLoading(false);
       return;
     }
@@ -499,7 +559,8 @@
     loadMoreTimer = setTimeout(maybeLoadMore, SETTLE_MS);
   }
 
-  // At the end of the feed, for as long as more is being asked for.
+  // At the end of the feed, for as long as more is being asked for and Facebook shows
+  // nothing of its own there.
   var loading = null;
   var loadingTimer = null;
 
@@ -511,7 +572,7 @@
   }
 
   function showLoading(on) {
-    if (!on || !window.__ffwFeedInView()) {
+    if (!on || hasLoader() || !window.__ffwFeedInView()) {
       if (loading) loading.style.display = 'none';
       return;
     }

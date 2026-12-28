@@ -59,6 +59,19 @@
     return tabs ? tabs.parentElement : document.querySelector('[data-type="vscroller"][' + SCROLLER + ']');
   }
 
+  // Facebook's "Feeds", from its menu: everything followed, newest first. Same address and
+  // title as the feed, a bar of its own with a row of choices under it (All, Groups,
+  // Pages...), and no tabs. The app's bar covers Facebook's and leaves the choices.
+  function chronologicalScroller() {
+    var bar = document.querySelector('.fixed-container.top [data-testid="nav_bar_component"]');
+    var choices = bar && bar.nextElementSibling;
+    if (!choices || choices.children.length < 4) return null;
+    for (var i = 0; i < choices.children.length; i++) {
+      if (choices.children[i].getAttribute('role') !== 'button') return null;
+    }
+    return bar.closest('.fixed-container').parentElement.querySelector('[data-type="vscroller"]');
+  }
+
   function rgbOf(color) {
     var m = /^rgba?\((\d+), ?(\d+), ?(\d+)(?:, ?([\d.]+))?\)$/.exec(color || '');
     return m && (m[4] === undefined || Number(m[4]) === 1) ? m[1] + ',' + m[2] + ',' + m[3] : null;
@@ -107,7 +120,6 @@
     css.push(inlineColor('background-color', '#18191a', '#15191d'));
     // Badges on stories get their colour through a variable.
     css.push('html [style*="--nbc:#0866ff"]{--nbc:' + colors.strong + '!important}');
-    css.push('#__ffwPrevPostButton,#__ffwNextPostButton{color:' + colors.accent + '!important}');
     // The bar's room, only while the bar is there.
     css.push('html[data-ffw-bar="mine"] [' + SCROLLER + '],html[data-ffw-bar="all"] [' + SCROLLER + ']{padding-top:' + BAR_HEIGHT + 'px!important}');
     return css.join('\n');
@@ -189,13 +201,17 @@
   }
 
   // "notifications, 3 new, 5 of 6": the number Facebook has on its own tab.
+  var lastUnread = 0;
   function unread() {
     var tabs = document.querySelectorAll('[role="tab"][aria-label]');
+    // No tabs, no news.
+    if (!tabs.length) return lastUnread;
+    lastUnread = 0;
     for (var i = 0; i < tabs.length; i++) {
       var m = /^notifications, ([\d,.]+)\+? new/i.exec(tabs[i].getAttribute('aria-label'));
-      if (m) return Number(m[1].replace(/[,.]/g, '')) || 0;
+      if (m) lastUnread = Number(m[1].replace(/[,.]/g, '')) || 0;
     }
-    return 0;
+    return lastUnread;
   }
 
   // Opening a photo, a menu or a post can leave title and address as they were, with the
@@ -253,7 +269,8 @@
   function dress() {
     var colors = look();
     onFeed = isFeedPage();
-    var scroller = colors && onFeed ? feedScroller() : null;
+    var chronological = colors && onFeed ? chronologicalScroller() : null;
+    var scroller = chronological || (colors && onFeed ? feedScroller() : null);
     if (scroller && colors.mine) {
       rowRules();
       markRows(scroller, colors);
@@ -282,8 +299,12 @@
     var shown = !!scroller && feedOnTop(scroller);
     if (shown) wasOnTop = true;
     if (scroller && (wasOnTop || Date.now() - since < 5000)) {
-      if (!scroller.hasAttribute(SCROLLER)) scroller.setAttribute(SCROLLER, '1');
-      setBar(colors.mine ? 'mine' : 'all');
+      if (chronological) {
+        setBar('feeds');
+      } else {
+        if (!scroller.hasAttribute(SCROLLER)) scroller.setAttribute(SCROLLER, '1');
+        setBar(colors.mine ? 'mine' : 'all');
+      }
     } else {
       setBar(null);
     }
