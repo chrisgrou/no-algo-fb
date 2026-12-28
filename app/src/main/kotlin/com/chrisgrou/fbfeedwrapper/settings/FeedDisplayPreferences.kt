@@ -43,6 +43,7 @@ enum class Hideable(
     Suggested("hide_suggested", "Suggested for you", "Προτεινόμενες ομάδες και σελίδες"),
     People("hide_people_you_may_know", "People you may know", "Προτεινόμενοι φίλοι"),
     Creators("hide_creators", "Discover more creators", "Προτεινόμενοι δημιουργοί"),
+    Question("hide_question", "Are you interested?", "Η ερώτηση με τα δύο κουμπιά μέσα σε ποστ"),
     Stories("hide_stories", "Stories", "Η σειρά στην κορυφή", listOf(FeedView.Mine, FeedView.All)),
     Composer("hide_composer", "Νέα δημοσίευση", "Το «What's on your mind»", listOf(FeedView.Mine, FeedView.All)),
 }
@@ -109,8 +110,8 @@ class FeedDisplayPreferences(context: Context) {
         val saved = prefs.getStringSet(viewsKey(what), null)
         when {
             saved != null -> what.views.filter { it.name in saved }.toSet()
-            // Under a bar of the app's own.
-            what == Hideable.Bars -> what.views.toSet()
+            // The first under a bar of the app's own.
+            what == Hideable.Bars || what == Hideable.Question -> what.views.toSet()
             what == Hideable.Stories || what == Hideable.Composer ->
                 if (oldDress.getBoolean(what.key, oldDress.getBoolean(OLD_KEY_HIDE_TOP, true))) setOf(FeedView.Mine) else emptySet()
             prefs.getBoolean(what.key, false) -> what.views.toSet()
@@ -194,6 +195,9 @@ class FeedDisplayPreferences(context: Context) {
 
     @JavascriptInterface
     fun getHideCreators(): Boolean = hides(Hideable.Creators)
+
+    @JavascriptInterface
+    fun getHideQuestion(): Boolean = hides(Hideable.Question)
 
     @JavascriptInterface
     fun getHideRelated(): Boolean = _hideRelated.value

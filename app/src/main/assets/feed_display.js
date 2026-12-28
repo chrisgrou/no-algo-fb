@@ -27,7 +27,7 @@
     var style = document.createElement('style');
     style.id = 'ffw-display-style';
     style.textContent = '[' + HIDDEN_ATTR + '="1"]{display:none !important;}' +
-      '[data-ffw-shorter]{height:auto !important;}';
+      '[data-ffw-shorter]{height:var(--ffw-height) !important;}';
     (document.head || document.documentElement).appendChild(style);
   }
 
@@ -39,9 +39,10 @@
         hidePeople: !!(window.NativeDisplay && window.NativeDisplay.getHidePeopleYouMayKnow()),
         hideCreators: !!(window.NativeDisplay && window.NativeDisplay.getHideCreators()),
         hideRelated: !!(window.NativeDisplay && window.NativeDisplay.getHideRelated && window.NativeDisplay.getHideRelated()),
+        hideQuestion: !!(window.NativeDisplay && window.NativeDisplay.getHideQuestion && window.NativeDisplay.getHideQuestion()),
       };
     } catch (e) {
-      return { hideReactions: false, hideSuggested: false, hidePeople: false, hideCreators: false, hideRelated: false };
+      return { hideReactions: false, hideSuggested: false, hidePeople: false, hideCreators: false, hideRelated: false, hideQuestion: false };
     }
   }
 
@@ -128,26 +129,65 @@
   var RELATED_ATTR = 'data-ffw-is-related';
   var SHORTER_ATTR = 'data-ffw-shorter';
 
-  function applyRelated(enabled) {
-    var seen = [];
-    var shorter = [];
+  function relatedBlocks() {
+    var blocks = [];
     var headings = document.querySelectorAll('h3');
     for (var i = 0; i < headings.length; i++) {
       if (RELATED_HEADINGS.indexOf((headings[i].textContent || '').trim().toLowerCase()) < 0) continue;
       var block = headings[i].parentElement;
       // Never anything with a comment in it, however the page may come to be built.
-      if (!block || block.querySelector('[aria-label^="Comment menu"]')) continue;
+      if (block && !block.querySelector('[aria-label^="Comment menu"]')) blocks.push(block);
+    }
+    return blocks;
+  }
+
+  // "Are you interested in this post?", in a post, in the feed and on its own page (six of
+  // them in four captures, all alike): what holds its two buttons, and the boxes around that
+  // with nothing else in them.
+  function questionBlocks() {
+    var blocks = [];
+    var buttons = document.querySelectorAll('[role="button"][aria-label="Not interested"]');
+    for (var i = 0; i < buttons.length; i++) {
+      var block = buttons[i].parentElement;
+      if (!block || !block.querySelector('[role="button"][aria-label="Interested"]')) continue;
+      var text = block.textContent;
+      // The post's own words are never in it.
+      if (text.length > 120) continue;
+      while (block.parentElement && !block.parentElement.matches(SCROLLER_SELECTOR) &&
+        block.parentElement.textContent === text) block = block.parentElement;
+      blocks.push(block);
+    }
+    return blocks;
+  }
+
+  function px(value) { return parseFloat(value) || 0; }
+
+  function applyBlocks(p) {
+    var seen = [];
+    var shorter = [];
+    var less = new Map();
+    function take(block, enabled) {
       seen.push(block);
       block.setAttribute(RELATED_ATTR, '1');
       setHidden(block, enabled);
-      if (!enabled || !block.closest(SCROLLER_SELECTOR)) continue;
-      // The boxes of the comments have their height written on them, so what is hidden in them
-      // would leave as much room empty after the last one. They are as high as what they hold.
+      if (!enabled || !block.closest(SCROLLER_SELECTOR)) return;
+      // The boxes around have their height written on them, so what is hidden in them would
+      // leave as much room empty at their end. Theirs is less by as much, and never "auto":
+      // Facebook has what is off the screen not laid out, and that would then be 0 high.
+      var room = px(block.style.height) + px(block.style.marginTop);
       for (var up = block.parentElement; up && !up.matches(SCROLLER_SELECTOR); up = up.parentElement) {
-        shorter.push(up);
-        up.setAttribute(SHORTER_ATTR, '1');
+        if (!/px$/.test(up.style.height)) continue;
+        if (shorter.indexOf(up) < 0) shorter.push(up);
+        less.set(up, (less.get(up) || 0) + room);
       }
     }
+    relatedBlocks().forEach(function (block) { take(block, p.hideRelated); });
+    questionBlocks().forEach(function (block) { take(block, p.hideQuestion); });
+    shorter.forEach(function (el) {
+      // Facebook's own height stays written as it was; the stylesheet has the other one.
+      el.style.setProperty('--ffw-height', Math.max(0, px(el.style.height) - less.get(el)) + 'px');
+      el.setAttribute(SHORTER_ATTR, '1');
+    });
     // Facebook uses its elements again for other things.
     document.querySelectorAll('[' + RELATED_ATTR + ']').forEach(function (el) {
       if (seen.indexOf(el) >= 0) return;
@@ -157,12 +197,13 @@
     document.querySelectorAll('[' + SHORTER_ATTR + ']').forEach(function (el) {
       if (shorter.indexOf(el) >= 0) return;
       el.removeAttribute(SHORTER_ATTR);
+      el.style.removeProperty('--ffw-height');
     });
   }
 
   function apply() {
     var p = prefs();
-    applyRelated(p.hideRelated);
+    applyBlocks(p);
     applyReactions(p.hideReactions);
     applySuggested(p.hideSuggested);
     applyPeopleYouMayKnow(p.hidePeople);
@@ -179,7 +220,7 @@
   var timer = null;
   var observer = new MutationObserver(function (mutations) {
     // Before it is ever drawn, not after the wait below.
-    if (document.querySelector('h3')) applyRelated(prefs().hideRelated);
+    if (document.querySelector('h3,[aria-label="Not interested"]')) applyBlocks(prefs());
     // Classification is memoized per node (see REACTION_CHECKED_ATTR above), which
     // would otherwise permanently skip re-checking a node whose content just changed
     // — exactly the case this observer exists to catch. An on-device capture caught

@@ -194,6 +194,7 @@ class ScreenshotTest {
         assertEquals(FeedView.entries.toSet(), prefs.hidden.value[Hideable.People])
         assertEquals(emptySet<FeedView>(), prefs.hidden.value[Hideable.Suggested])
         assertEquals(setOf(FeedView.Latest, FeedView.All), prefs.hidden.value[Hideable.Bars])
+        assertEquals(FeedView.entries.toSet(), prefs.hidden.value[Hideable.Question])
         assertEquals(setOf(FeedView.Mine), prefs.hidden.value[Hideable.Stories])
         assertEquals(emptySet<FeedView>(), prefs.hidden.value[Hideable.Composer])
 
