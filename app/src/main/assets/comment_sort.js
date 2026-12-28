@@ -32,6 +32,9 @@
   var CHOICE_MS = 800;
   var LASTS_MS = 3000;
   var busy = null;
+  // Facebook's menu is there and not shown: a way back now would be only out of the menu.
+  var menuOpen = false;
+  var leaving = false;
   var stopped = false;
   var lastAuto = 0;
   var chosenByUser = null;
@@ -101,16 +104,29 @@
     // The menu isn't for the user to answer this time.
     document.documentElement.classList.add('ffw-sorting');
 
+    // Back, if it was pressed meanwhile.
+    function menuClosed() {
+      if (!menuOpen) return;
+      menuOpen = false;
+      document.documentElement.classList.remove('ffw-sorting');
+      if (!leaving) return;
+      leaving = false;
+      log('back, after the menu');
+      // Out of a menu that wouldn't close first.
+      if (document.querySelector('[role="dialog"] [role="radio"]')) history.go(-2); else history.back();
+    }
+
     function end(how) {
       log(by + ' ' + kind.name + ': ' + how + ' after ' + (Date.now() - from) + 'ms, other comments: ' + (comments() !== before));
       busy = null;
-      document.documentElement.classList.remove('ffw-sorting');
+      menuClosed();
       if (how !== 'done' && by === 'auto') stopped = true;
       draw();
     }
 
+    menuOpen = true;
     r.click();
-    until(function () { return radio(kind); }, 5000, function (choice) {
+    until(function () { return radio(kind); }, 3000, function (choice) {
       if (!choice) return end('no menu');
       var menu = choice.closest('[role="dialog"]');
       function gone() { return !menu.isConnected || menu.getClientRects().length === 0; }
@@ -127,15 +143,18 @@
           if (!ok) return end('no OK');
           ok.click();
         }
-        until(function () {
-          var now = row();
-          return gone() && now && sortedBy(now, kind);
-        }, 8000, function (sorted) {
-          if (!sorted) return end('not sorted');
-          // The menu is gone, and what is left is to see that it lasts.
-          document.documentElement.classList.remove('ffw-sorting');
-          until(function () { var now = row(); return now && !sortedBy(now, kind); }, LASTS_MS, function (undone) {
-            end(undone ? 'taken back by Facebook' : 'done');
+        until(gone, 3000, function (closed) {
+          if (!closed) return end('menu stayed');
+          menuClosed();
+          until(function () { var now = row(); return now && sortedBy(now, kind); }, 8000, function (sorted) {
+            if (!sorted) return end('not sorted');
+            // What is left is to see that it lasts, with nothing in anyone's way.
+            busy = null;
+            draw();
+            until(function () { var now = row(); return now && !sortedBy(now, kind); }, LASTS_MS, function (undone) {
+              if (busy) return;
+              end(undone ? 'taken back by Facebook' : 'done');
+            });
           });
         });
       }
@@ -201,8 +220,21 @@
     choose(kind, 'auto');
   }
 
+  // Asked by the app before it goes back: true is for "it will be done from here".
+  window.__ffwBackLater = function () {
+    if (menuOpen) leaving = true;
+    return menuOpen;
+  };
+
   window.addEventListener('click', function (e) {
     if (!e.target.closest) return;
+    if (menuOpen && e.isTrusted) {
+      // The page is about to change under the finger; only its arrow back is remembered.
+      if (e.target.closest('[role="button"][aria-label="Back"]')) leaving = true;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
     var b = e.target.closest('[data-ffw-sort]');
     // What the user picks, here or in Facebook's menu, stays.
     if (e.isTrusted && (b || e.target.closest(ROW))) chosenByUser = location.href;

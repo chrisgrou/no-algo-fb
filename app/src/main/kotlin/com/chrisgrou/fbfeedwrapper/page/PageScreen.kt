@@ -74,6 +74,10 @@ private const val HAS_TABS_JS =
     "(function(){var t=document.querySelector('[role=\"tablist\"]');return !!t&&t.getBoundingClientRect().height>0})()"
 private val TABS_LOOKS_MS = longArrayOf(0, 100, 300, 800)
 
+/** Back, or a little later by the page itself when comment_sort.js is in the middle of something. */
+internal fun WebView.stepBack() =
+    evaluateJavascript("!!(window.__ffwBackLater && window.__ffwBackLater())") { later -> if (later != "true") goBack() }
+
 /** Whether one step back from [current] is to the list of notifications. */
 internal fun leadsToNotifications(previous: String?, current: String?): Boolean {
     fun isList(url: String?) = url != null && Uri.parse(url).path.orEmpty().startsWith("/notifications")
@@ -184,7 +188,7 @@ fun PageScreen(
         val toList = kind == PageKind.Notifications && pages != null && at > 0 &&
             leadsToNotifications(pages.getItemAtIndex(at - 1).url, pages.getItemAtIndex(at).url)
         if (view != null && view.canGoBack() && at > first && !toList) {
-            view.goBack()
+            view.stepBack()
         } else {
             onClose()
         }

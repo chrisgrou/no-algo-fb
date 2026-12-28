@@ -23,6 +23,7 @@ private val INJECTED_ASSETS = listOf(
     "photo_zoom.js",
     "video_player.js",
     "comment_sort.js",
+    "feed_place.js",
     "dress.js",
 )
 

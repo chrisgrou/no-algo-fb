@@ -73,6 +73,7 @@ import com.chrisgrou.fbfeedwrapper.media.VideoSource
 import com.chrisgrou.fbfeedwrapper.nav.NavigationBridge
 import com.chrisgrou.fbfeedwrapper.page.PageKind
 import com.chrisgrou.fbfeedwrapper.page.PageScreen
+import com.chrisgrou.fbfeedwrapper.page.stepBack
 import com.chrisgrou.fbfeedwrapper.settings.AllowedSourcesScreen
 import com.chrisgrou.fbfeedwrapper.settings.DebugToggles
 import com.chrisgrou.fbfeedwrapper.settings.EnhancementsScreen
@@ -826,7 +827,7 @@ private fun FbWebViewScreen(
             displayPreferences.setView(displayPreferences.homeView)
             onHome()
         } else {
-            webView.goBack()
+            webView.stepBack()
         }
     }
     // After the one above, to come before it.

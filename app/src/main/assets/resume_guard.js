@@ -118,6 +118,8 @@
     return longest;
   }
 
+  window.__ffwPostMark = mark;
+
   var left = null;
 
   function place() {
