@@ -72,6 +72,15 @@
     return bar.closest('.fixed-container').parentElement.querySelector('[data-type="vscroller"]');
   }
 
+  // Facebook's field over what a search found, with its arrow back. The app's own has the same
+  // words in it; the row of kinds under it (Posts, People...) stays.
+  function searchRow() {
+    if (!/^\/search/.test(location.pathname)) return null;
+    var field = document.querySelector('[data-type="vscroller"] > [data-type="container"] input.input-box');
+    var row = field && field.closest('[data-type="vscroller"] > [data-type="container"]');
+    return row && row.querySelector('[role="button"][aria-label="Back"]') && !row.querySelector('.hscroller') ? row : null;
+  }
+
   function rgbOf(color) {
     var m = /^rgba?\((\d+), ?(\d+), ?(\d+)(?:, ?([\d.]+))?\)$/.exec(color || '');
     return m && (m[4] === undefined || Number(m[4]) === 1) ? m[1] + ',' + m[2] + ',' + m[3] : null;
@@ -315,7 +324,12 @@
         rowRules();
         markRows(page, colors);
       }
-      setBar(page ? 'page' : null);
+      var search = colors.list ? searchRow() : null;
+      if (search) {
+        rowRules();
+        mark(search, 'bar');
+      }
+      setBar(page || search ? 'page' : null);
       window.__ffwFeedShown = null;
       report({ feed: false, dark: darkness(), unread: 0 });
       return;
