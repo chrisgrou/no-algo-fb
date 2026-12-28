@@ -135,6 +135,7 @@
     if (colors.dark) css.push('html .loading-overlay{background-color:rgba(21,25,29,0.6)!important}');
     // Badges on stories get their colour through a variable.
     css.push('html [style*="--nbc:#0866ff"]{--nbc:' + colors.strong + '!important}');
+    css.push('html[data-ffw-bar="bare"] [' + SCROLLER + ']{padding-top:' + BAR_HEIGHT + 'px!important}');
     // The bar's room, only while the bar is there.
     css.push('html[data-ffw-bar="mine"] [' + SCROLLER + '],html[data-ffw-bar="all"] [' + SCROLLER + ']{padding-top:' + BAR_HEIGHT + 'px!important}');
     return css.join('\n');
@@ -156,7 +157,10 @@
     if (el.textContent) return;
     el.textContent =
       'html[data-ffw-bar="mine"] [' + ROW + '="bar"],html[data-ffw-bar="page"] [' + ROW + '="bar"],' +
-      'html[data-ffw-top] [' + ROW + '="top"]{display:none!important}';
+      // The choices of "Feeds" are in a header that is over the posts, not among them.
+      'html[data-ffw-bar="bare"] [' + ROW + '="choices"],' +
+      'html[data-ffw-top] [' + ROW + '="top"]{display:none!important}' +
+      'html[data-ffw-bar="bare"] [' + ROW + '="header"]{height:' + BAR_HEIGHT + 'px!important}';
   }
 
   function paint(colors) {
@@ -183,6 +187,13 @@
     }
   }
 
+  function markChoices() {
+    var choices = document.querySelector('.fixed-container.top [data-testid="nav_bar_component"]').nextElementSibling;
+    var header = choices.closest('.fixed-container');
+    for (var el = choices; el; el = el.nextElementSibling) mark(el, 'choices');
+    for (var up = choices.parentElement; up; up = up === header ? null : up.parentElement) mark(up, 'header');
+  }
+
   function mark(row, kind) {
     if (row.getAttribute(ROW) !== kind) row.setAttribute(ROW, kind);
   }
@@ -199,7 +210,7 @@
     }
     if (tabsAt < 0) return;
     // nav_bar_watchdog.js forces this row visible, which would win over our rule.
-    if (colors.on && (colors.mine || !colors.bar)) rows[tabsAt].style.removeProperty('display');
+    if (colors.on && (colors.hideBars || !colors.bar)) rows[tabsAt].style.removeProperty('display');
     mark(rows[tabsAt], 'bar');
     var logo = rows[tabsAt - 1];
     if (logo && logo.querySelector('[role="button"]') && !logo.querySelector('[data-tracking-duration-id]')) mark(logo, 'bar');
@@ -304,7 +315,7 @@
     onFeed = isFeedPage();
     var chronological = colors && onFeed ? chronologicalScroller() : null;
     var scroller = chronological || (colors && onFeed ? feedScroller() : null);
-    if (scroller && (colors.mine || colors.hideStories || colors.hideComposer)) {
+    if (scroller && (colors.hideBars || colors.hideStories || colors.hideComposer)) {
       rowRules();
       markRows(scroller, colors);
       root.setAttribute('data-ffw-top', '1');
@@ -338,10 +349,15 @@
     if (shown) wasOnTop = true;
     if (scroller && (wasOnTop || Date.now() - since < 5000)) {
       if (chronological) {
-        setBar('feeds');
+        if (colors.hideBars) {
+          rowRules();
+          markChoices();
+          if (!scroller.hasAttribute(SCROLLER)) scroller.setAttribute(SCROLLER, '1');
+        }
+        setBar(colors.hideBars ? 'bare' : 'feeds');
       } else {
         if (!scroller.hasAttribute(SCROLLER)) scroller.setAttribute(SCROLLER, '1');
-        setBar(colors.mine ? 'mine' : 'all');
+        setBar(colors.hideBars ? 'mine' : 'all');
       }
     } else {
       setBar(null);

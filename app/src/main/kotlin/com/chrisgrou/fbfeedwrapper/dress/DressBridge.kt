@@ -48,7 +48,7 @@ class DressBridge(
             .put("bar", bar)
             .put("list", list)
             .put("dark", dark)
-            .put("mine", displayPreferences.view.value != FeedView.All)
+            .put("hideBars", displayPreferences.run { view.value == FeedView.Mine || hides(Hideable.Bars) })
             .put("hideStories", displayPreferences.hides(Hideable.Stories))
             .put("hideComposer", displayPreferences.hides(Hideable.Composer))
             .put("accent", hex(if (dark) accent.dark else accent.light))

@@ -398,9 +398,10 @@
   try {
     new PerformanceObserver(function (list) {
       list.getEntries().forEach(function (e) {
-        if (e.initiatorType !== 'fetch' && e.initiatorType !== 'xmlhttprequest') return;
+        // Neither pictures nor videos. A 14.6s wait in a capture had no fetch to go with it.
+        if (/^(img|image|css|video|audio)$/.test(e.initiatorType)) return;
         if (e.duration < 1500) return;
-        logLoad('slow answer: ' + (e.duration / 1000).toFixed(1) + 's ' + e.name.split('?')[0].slice(-60));
+        logLoad('slow answer: ' + e.initiatorType + ' ' + (e.duration / 1000).toFixed(1) + 's ' + e.name.split('?')[0].slice(-60));
       });
     }).observe({ type: 'resource' });
   } catch (e) { /* only for the capture */ }

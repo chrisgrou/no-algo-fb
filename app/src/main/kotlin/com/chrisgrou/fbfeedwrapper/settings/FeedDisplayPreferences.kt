@@ -37,6 +37,7 @@ enum class Hideable(
     val detail: String,
     val views: List<FeedView> = FeedView.entries,
 ) {
+    Bars("hide_bars", "Μπάρες του Facebook", "Καρτέλες, μενού ≡, επιλογές του 🕒. Στο ★ κρύβονται πάντα", listOf(FeedView.Latest, FeedView.All)),
     Reactions("hide_reactions", "Reactions", "Ο αριθμός κάτω από ποστ και σχόλια"),
     Suggested("hide_suggested", "Suggested for you", "Προτεινόμενες ομάδες και σελίδες"),
     People("hide_people_you_may_know", "People you may know", "Προτεινόμενοι φίλοι"),
@@ -103,6 +104,8 @@ class FeedDisplayPreferences(context: Context) {
         val saved = prefs.getStringSet(viewsKey(what), null)
         when {
             saved != null -> what.views.filter { it.name in saved }.toSet()
+            // Under a bar of the app's own.
+            what == Hideable.Bars -> what.views.toSet()
             what == Hideable.Stories || what == Hideable.Composer ->
                 if (oldDress.getBoolean(what.key, oldDress.getBoolean(OLD_KEY_HIDE_TOP, true))) setOf(FeedView.Mine) else emptySet()
             prefs.getBoolean(what.key, false) -> what.views.toSet()

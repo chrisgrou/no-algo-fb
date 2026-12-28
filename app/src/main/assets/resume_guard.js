@@ -60,7 +60,8 @@
   // Facebook's own re-render (3).
   try {
     var nav = performance.getEntriesByType('navigation')[0];
-    record('load type=' + (nav ? nav.type : 'unknown') + ' enabled=' + enabled());
+    record('load type=' + (nav ? nav.type : 'unknown') + ' enabled=' + enabled() +
+      ', page asked for ' + Math.round(performance.now()) + 'ms ago');
   } catch (e) {
     record('load type=unavailable enabled=' + enabled());
   }

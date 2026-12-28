@@ -5,6 +5,8 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Process
+import android.os.SystemClock
 import androidx.core.content.FileProvider
 import java.io.File
 import java.text.SimpleDateFormat
@@ -187,8 +189,14 @@ fun shareHtmlDump(context: Context, report: String, html: String) =
     shareDebugText(
         context,
         "feed_dump",
-        "===== APP EXITS =====\n${lastExits(context)}\n\n===== FILTER REPORT =====\n\n$report\n\n===== VIEWPORT HTML =====\n\n$html",
+        "===== APP START =====\n${processStart()}\n\n===== APP EXITS =====\n${lastExits(context)}\n\n===== FILTER REPORT =====\n\n$report\n\n===== VIEWPORT HTML =====\n\n$html",
     )
+
+/** When this process began, on the clock of the page's own logs: how long the first post took. */
+private fun processStart(): String {
+    val at = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
+    return SimpleDateFormat("HH:mm:ss.SSS 'UTC'", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(at))
+}
 
 /** When and why the app was last closed, as Android tells it: a feed that starts over after
  *  a while away may simply be a new page, in a new process. */

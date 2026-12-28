@@ -180,7 +180,8 @@ fun EnhancementsScreen(
                         listOf(FeedView.Mine to "με φιλτράρισμα", FeedView.All to "χωρίς")
                     },
                 )
-                Hideable.entries.forEach { what ->
+                // Nor is there anything to have in the place of Facebook's bars.
+                Hideable.entries.filter { dressed || it != Hideable.Bars }.forEach { what ->
                     HideableRow(what, hidden.getValue(what), offered) { view, hide ->
                         displayPreferences.setHidden(what, view, hide)
                     }
