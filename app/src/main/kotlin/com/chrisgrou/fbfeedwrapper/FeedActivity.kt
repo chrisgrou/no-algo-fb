@@ -126,6 +126,8 @@ class FeedActivity : ComponentActivity() {
     private var pendingExternalUrl by mutableStateOf<String?>(null)
     // A reel from a link elsewhere: over everything, and what was on screen stays under it.
     private var reel by mutableStateOf<String?>(null)
+    // Left since it came: then closing it is not the way back to the other app any more.
+    private var leftSinceReel = false
 
     // Only ever needed below API 29 (see the manifest's own maxSdkVersion note) — a
     // launcher has to be registered before the Activity reaches STARTED, so this lives
@@ -150,7 +152,7 @@ class FeedActivity : ComponentActivity() {
         val link = urlFromIntent(intent)
         if (link != null && isReel(link)) {
             val old = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-            if (!old) reel = link
+            if (!old) openReel(link)
         }
         startUrl = link?.takeUnless(::isReel) ?: FEED_URL
 
@@ -161,8 +163,11 @@ class FeedActivity : ComponentActivity() {
                 pendingExternalUrl = pendingExternalUrl,
                 onPendingExternalUrlHandled = { pendingExternalUrl = null },
                 reel = reel,
-                // One more screen of the app: closing it shows what was there before.
-                onReelClosed = { reel = null },
+                onReelClosed = {
+                    reel = null
+                    // To the app the link was in.
+                    if (!leftSinceReel) moveTaskToBack(true)
+                },
                 onWebViewCreated = { webView = it },
                 onDebugDump = ::captureDebugDump,
                 onSaveImage = ::saveImage,
@@ -180,7 +185,7 @@ class FeedActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        urlFromIntent(intent)?.let { if (isReel(it)) reel = it else pendingExternalUrl = it }
+        urlFromIntent(intent)?.let { if (isReel(it)) openReel(it) else pendingExternalUrl = it }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -215,10 +220,16 @@ class FeedActivity : ComponentActivity() {
         webView?.resumeTimers()
     }
 
+    private fun openReel(url: String) {
+        reel = url
+        leftSinceReel = false
+    }
+
     // Not while the app is on screen: some phones close it when the launcher entry it was
     // opened from is swapped for another.
     override fun onStop() {
         super.onStop()
+        if (reel != null) leftSinceReel = true
         showIcon(this, DressPreferences(this).accent.value)
     }
 
