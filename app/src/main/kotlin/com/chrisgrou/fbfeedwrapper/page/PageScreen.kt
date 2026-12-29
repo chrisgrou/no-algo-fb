@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.delay
 import com.chrisgrou.fbfeedwrapper.FbWebViewClient
 import com.chrisgrou.fbfeedwrapper.PAGE_ASSETS
 import com.chrisgrou.fbfeedwrapper.debug.DebugButton
@@ -87,7 +88,20 @@ internal fun leadsToNotifications(previous: String?, current: String?): Boolean 
 private const val NOTIFICATIONS_URL = "https://m.facebook.com/notifications"
 private const val SEARCH_URL_PREFIX = "https://m.facebook.com/search/top/?q="
 
-enum class PageKind { Notifications, Search, Post }
+enum class PageKind { Notifications, Search, Post, Reel }
+
+private const val OPEN_REEL_JS = "!!(window.__ffwVideo && window.__ffwVideo.openFirst())"
+private const val REEL_LOOKS = 40
+private const val REEL_LOOK_MS = 250L
+
+/** Whether [url] is a reel, which gets a page and a player of its own. */
+internal fun isReel(url: String): Boolean {
+    val uri = Uri.parse(url)
+    val host = uri.host?.lowercase() ?: return false
+    if (host != "facebook.com" && !host.endsWith(".facebook.com")) return false
+    val path = uri.path.orEmpty()
+    return path.startsWith("/reel/") || path.startsWith("/share/r/")
+}
 
 /**
  * A page of Facebook's beside the feed, opened by the user and closed for good on the way
@@ -97,12 +111,15 @@ enum class PageKind { Notifications, Search, Post }
  * what a search found, looks as it does when opened from the feed: the whole screen, with
  * nothing on it but Facebook's page. From a notification's post the way back is to the feed,
  * from a search's to what else it found. A [PageKind.Post] is a post of the feed itself, at
- * [address], for when Facebook doesn't open it there.
+ * [address], for when Facebook doesn't open it there. A [PageKind.Reel] is one opened from
+ * another app: it goes to the app's player by itself, and stays covered underneath unless
+ * [uncovered] asks for Facebook's page, or the video isn't found.
  */
 @Composable
 fun PageScreen(
     kind: PageKind,
     address: String? = null,
+    uncovered: Boolean = false,
     onClose: () -> Unit,
     dressPreferences: DressPreferences,
     displayPreferences: FeedDisplayPreferences,
@@ -115,7 +132,7 @@ fun PageScreen(
 ) {
     val context = LocalContext.current
     var webView by remember { mutableStateOf<WebView?>(null) }
-    val dress = remember { DressBridge(dressPreferences, displayPreferences, bar = false).apply { list = kind != PageKind.Post } }
+    val dress = remember { DressBridge(dressPreferences, displayPreferences, bar = false).apply { list = kind != PageKind.Post && kind != PageKind.Reel } }
     // Where the list is among the pages gone through, from which on something of it is open.
     var listAt by remember { mutableIntStateOf(0) }
     var listComing by remember { mutableStateOf(false) }
@@ -145,7 +162,7 @@ fun PageScreen(
                 }
                 val wasDeeper = deeper
                 deeper = at > listAt
-                dress.list = !deeper && kind != PageKind.Post
+                dress.list = !deeper && kind != PageKind.Post && kind != PageKind.Reel
                 shown = true
                 zoomed = false
                 // Facebook's own arrow on the post: back to the list, or on to a second feed.
@@ -172,12 +189,27 @@ fun PageScreen(
     LaunchedEffect(Unit) {
         when (kind) {
             PageKind.Notifications -> open(NOTIFICATIONS_URL)
-            PageKind.Post -> address?.let(::open)
+            PageKind.Post, PageKind.Reel -> address?.let(::open)
             PageKind.Search -> Unit
         }
     }
 
     webView?.let { view -> KeepWithActivity(view) }
+
+    // The reel is asked for until it is there; if it never is, the page is shown as it is.
+    var notFound by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+    LaunchedEffect(webView) {
+        val view = webView ?: return@LaunchedEffect
+        if (kind != PageKind.Reel) return@LaunchedEffect
+        repeat(REEL_LOOKS) {
+            if (playing) return@LaunchedEffect
+            delay(REEL_LOOK_MS)
+            view.evaluateJavascript(OPEN_REEL_JS) { opened -> if (opened == "true") playing = true }
+        }
+        if (!playing) notFound = true
+    }
+    val covered = kind == PageKind.Reel && !uncovered && !notFound
 
     // As in the feed: a page on its way is white by itself.
     val pageColor = MaterialTheme.colorScheme.background
@@ -195,7 +227,8 @@ fun PageScreen(
         val at = pages?.currentIndex ?: 0
         val toList = kind == PageKind.Notifications && pages != null && at > 0 &&
             leadsToNotifications(pages.getItemAtIndex(at - 1).url, pages.getItemAtIndex(at).url)
-        if (view != null && view.canGoBack() && at > first && !toList) {
+        // Back from a reel is back to where its link was.
+        if (kind != PageKind.Reel && view != null && view.canGoBack() && at > first && !toList) {
             view.stepBack()
         } else {
             onClose()
@@ -209,15 +242,15 @@ fun PageScreen(
                 // White until there is a page to show, otherwise.
                 AndroidView(
                     factory = { view },
-                    update = { it.alpha = if (shown) 1f else 0f },
+                    update = { it.alpha = if (shown && !covered) 1f else 0f },
                     modifier = Modifier.fillMaxSize().clipToBounds(),
                 )
             }
-            if (webView != null && !shown) {
+            if (webView != null && (!shown || covered)) {
                 Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             }
             val view = webView
-            if (debugButton && view != null && shown && !zoomed) {
+            if (debugButton && view != null && shown && !covered && !zoomed) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
                     DebugButton(
                         visible = true,
@@ -238,7 +271,7 @@ fun PageScreen(
             }
             page()
         }
-        PageKind.Post -> page()
+        PageKind.Post, PageKind.Reel -> page()
         PageKind.Search -> Column(Modifier.fillMaxSize()) {
             // Kept while out of sight, for the words in it.
             Box(if (deeper) Modifier.height(0.dp).clipToBounds() else Modifier) {

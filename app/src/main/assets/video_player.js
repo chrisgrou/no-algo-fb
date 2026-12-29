@@ -53,6 +53,22 @@
   }, true);
 
   window.__ffwVideo = {
+    // For a reel opened from another app: its video at once, without a tap. The page's own
+    // address says which, where there are more; false until it is there.
+    openFirst: function () {
+      if (!wanted()) return false;
+      var videos = [].slice.call(document.querySelectorAll('[data-type="video"]'));
+      var video = videos.filter(function (v) {
+        return location.pathname.indexOf('/' + v.getAttribute('data-video-id')) >= 0;
+      })[0] || videos[0];
+      var about = video && video.getAttribute('data-is-live-streaming') !== 'true' && describe(video);
+      if (!about) return false;
+      try { if (!window.NativeMedia.onVideo(about)) return false; } catch (err) { return false; }
+      last = video;
+      playing = true;
+      quiet();
+      return true;
+    },
     closed: function () {
       playing = false;
       paused.forEach(function (v) {

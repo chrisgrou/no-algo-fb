@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +74,7 @@ import com.chrisgrou.fbfeedwrapper.media.VideoSource
 import com.chrisgrou.fbfeedwrapper.nav.NavigationBridge
 import com.chrisgrou.fbfeedwrapper.page.PageKind
 import com.chrisgrou.fbfeedwrapper.page.PageScreen
+import com.chrisgrou.fbfeedwrapper.page.isReel
 import com.chrisgrou.fbfeedwrapper.page.stepBack
 import com.chrisgrou.fbfeedwrapper.settings.AllowedSourcesScreen
 import com.chrisgrou.fbfeedwrapper.settings.DebugToggles
@@ -122,6 +124,10 @@ class FeedActivity : ComponentActivity() {
     // re-runs when singleTask hands this Activity a new VIEW intent for a link tapped
     // while the app was already running — a plain var wouldn't trigger recomposition.
     private var pendingExternalUrl by mutableStateOf<String?>(null)
+    // A reel from a link elsewhere: over everything, and what was on screen stays under it.
+    private var reel by mutableStateOf<String?>(null)
+    // Left since it came: then closing it is not the way back to the other app any more.
+    private var leftSinceReel = false
 
     // Only ever needed below API 29 (see the manifest's own maxSdkVersion note) — a
     // launcher has to be registered before the Activity reaches STARTED, so this lives
@@ -141,7 +147,14 @@ class FeedActivity : ComponentActivity() {
         // restoreState() below wins with regardless — this only matters for a genuine
         // cold start (restoredState == null), where it decides what loadUrl() sees
         // instead of the feed root.
-        startUrl = urlFromIntent(intent) ?: FEED_URL
+        // A reel only when it was just tapped: not when the activity is made again, or
+        // brought back from the list of recent apps, with the same intent.
+        val link = urlFromIntent(intent)
+        if (link != null && isReel(link)) {
+            val old = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+            if (!old) openReel(link)
+        }
+        startUrl = link?.takeUnless(::isReel) ?: FEED_URL
 
         setContent {
             App(
@@ -149,6 +162,12 @@ class FeedActivity : ComponentActivity() {
                 startUrl = startUrl,
                 pendingExternalUrl = pendingExternalUrl,
                 onPendingExternalUrlHandled = { pendingExternalUrl = null },
+                reel = reel,
+                onReelClosed = {
+                    reel = null
+                    // To the app the link was in.
+                    if (!leftSinceReel) moveTaskToBack(true)
+                },
                 onWebViewCreated = { webView = it },
                 onDebugDump = ::captureDebugDump,
                 onSaveImage = ::saveImage,
@@ -166,7 +185,7 @@ class FeedActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        urlFromIntent(intent)?.let { pendingExternalUrl = it }
+        urlFromIntent(intent)?.let { if (isReel(it)) openReel(it) else pendingExternalUrl = it }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -201,10 +220,16 @@ class FeedActivity : ComponentActivity() {
         webView?.resumeTimers()
     }
 
+    private fun openReel(url: String) {
+        reel = url
+        leftSinceReel = false
+    }
+
     // Not while the app is on screen: some phones close it when the launcher entry it was
     // opened from is swapped for another.
     override fun onStop() {
         super.onStop()
+        if (reel != null) leftSinceReel = true
         showIcon(this, DressPreferences(this).accent.value)
     }
 
@@ -376,6 +401,8 @@ private fun App(
     startUrl: String,
     pendingExternalUrl: String?,
     onPendingExternalUrlHandled: () -> Unit,
+    reel: String?,
+    onReelClosed: () -> Unit,
     onWebViewCreated: (WebView) -> Unit,
     onDebugDump: (WebView) -> Unit,
     onSaveImage: (String) -> Unit,
@@ -622,6 +649,30 @@ private fun App(
                 onDebugDump = onDebugDump,
             )
         }
+        // Facebook's own page of the reel, asked for in the player's menu.
+        var reelOnFacebook by remember(reel) { mutableStateOf(false) }
+        LaunchedEffect(reel) { video = null }
+        reel?.let { address ->
+            key(address) {
+                PageScreen(
+                    kind = PageKind.Reel,
+                    address = address,
+                    uncovered = reelOnFacebook,
+                    onClose = {
+                        video = null
+                        onReelClosed()
+                    },
+                    dressPreferences = dressPreferences,
+                    displayPreferences = displayPreferences,
+                    onSaveImage = onSaveImage,
+                    onSaveImageDataUrl = onSaveImageDataUrl,
+                    onImageResolveFailed = onImageResolveFailed,
+                    onVideo = { from, source -> video = from to source },
+                    debugButton = BuildConfig.DEBUG && debugButtonEnabled,
+                    onDebugDump = onDebugDump,
+                )
+            }
+        }
         video?.let { (from, source) ->
             VideoPlayer(
                 source = source,
@@ -629,11 +680,14 @@ private fun App(
                 onSave = { onSaveVideo(source) },
                 onOpenOnFacebook = {
                     video = null
+                    if (reel != null) reelOnFacebook = true
                     from.evaluateJavascript(VIDEO_ON_FACEBOOK_JS, null)
                 },
                 onDismiss = {
                     video = null
                     from.evaluateJavascript(VIDEO_CLOSED_JS, null)
+                    // The reel's player is all there is of it.
+                    if (reel != null && !reelOnFacebook) onReelClosed()
                 },
             )
         }
