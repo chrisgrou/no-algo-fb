@@ -116,6 +116,13 @@ fun SettingsScreen(
                             .clickable(onClick = updateViewModel::checkForUpdate),
                     )
                 }
+                // The number the releases and their APK files go by.
+                Text(
+                    "Έκδοση ${BuildConfig.VERSION_CODE}" + if (BuildConfig.STABLE) " (σταθερή)" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
             }
         }
     }
