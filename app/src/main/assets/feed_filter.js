@@ -280,6 +280,50 @@
     });
   }
 
+  // Facebook can send one post twice: on a new load the first comes by itself, at once, and
+  // then again among the rest (seen in a capture: the same words, picture, time and counts,
+  // first and third). The one that came later is hidden, in every view.
+  var firsts = new Map();
+  var twins = new Map();
+
+  // Whose it is, all that it says and its own pictures. Null where there is too little to tell.
+  // The first row is left out for its time, the last for its counts.
+  function keyOf(post, name) {
+    var rows = post.children;
+    if (rows.length < 3) return null;
+    var text = '';
+    var pictures = [];
+    for (var i = 1; i < rows.length - 1; i++) {
+      text += rows[i].textContent;
+      var imgs = rows[i].querySelectorAll('img');
+      for (var j = 0; j < imgs.length; j++) {
+        var src = (imgs[j].getAttribute('src') || '').split('?')[0];
+        if (src.indexOf('scontent') >= 0) pictures.push(src.slice(src.lastIndexOf('/') + 1));
+      }
+    }
+    text = text.replace(/See (more|less)\s*$/, '').replace(/\s+/g, ' ').trim();
+    if (text.length < 40) return null;
+    return name + '|' + text + '|' + pictures.join();
+  }
+
+  function firstOf(post, name) {
+    var key = keyOf(post, name);
+    var first = key && firsts.get(key);
+    // Facebook uses its elements again, so it is asked anew what it says.
+    return first && first !== post && first.isConnected && !first.hasAttribute(HIDDEN_ATTR) &&
+      keyOf(first, name) === key ? first : null;
+  }
+
+  // The first may be taken away, as when a post is drawn anew: then the other is the one.
+  function checkTwins() {
+    twins.forEach(function (first, post) {
+      if (post.isConnected && first.isConnected && !first.hasAttribute(HIDDEN_ATTR)) return;
+      twins.delete(post);
+      post.removeAttribute(DECIDED_ATTR);
+      unhide(post, post.closest(SCROLLER_SELECTOR));
+    });
+  }
+
   // force=true (only from __ffwRefreshAllowed) re-decides every post, since a changed
   // allow-list can flip a decision already marked DECIDED_ATTR. Everything else — new
   // content streaming in from a scroll or pull-to-refresh — only has new posts to
@@ -287,6 +331,8 @@
   // outright, without even reading their source name.
   function applyFilter(force) {
     if (!isFeedPage()) return;
+    if (force) firsts.clear();
+    checkTwins();
     var posts = document.querySelectorAll(POST_SELECTOR);
     var considered = 0;
     var resolved = 0;
@@ -323,6 +369,16 @@
       // Empty allow-list: show everything until the user configures it. Same when
       // the feature's own toggle is off, regardless of what's actually in the list.
       if (!filteringEnabled() || allowed.size === 0 || allowed.has(name)) {
+        var first = firstOf(post, name);
+        if (first) {
+          twins.set(post, first);
+          hiddenCount++;
+          post.setAttribute(HIDDEN_ATTR, '1');
+          hiddenPosts.push(post);
+          continue;
+        }
+        twins.delete(post);
+        firsts.set(keyOf(post, name), post);
         unhide(post, post.closest(SCROLLER_SELECTOR));
       } else {
         hiddenCount++;
@@ -702,7 +758,7 @@
           if (post.parentElement && post.parentElement.closest(POST_SELECTOR)) continue;
           if (window.__ffwIsComment(post)) continue;
           var name = sourceNameFor(post);
-          if (name && filteringEnabled() && allowed.size > 0 && !allowed.has(name)) {
+          if (name && ((filteringEnabled() && allowed.size > 0 && !allowed.has(name)) || firstOf(post, name))) {
             post.setAttribute(HIDDEN_ATTR, '1');
           }
         }
