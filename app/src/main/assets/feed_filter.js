@@ -60,7 +60,13 @@
     var style = document.createElement('style');
     style.id = 'ffw-style';
     style.textContent =
-      '[' + HIDDEN_ATTR + '="1"],[' + GAP_ATTR + '="1"],[' + SEP_ATTR + '="1"]{display:none !important;}';
+      '[' + HIDDEN_ATTR + '="1"],[' + GAP_ATTR + '="1"],[' + SEP_ATTR + '="1"]{display:none !important;}' +
+      // The end of the feed, see markEnd().
+      '[data-ffw-more]{display:none !important;}' +
+      '[data-ffw-end]{position:relative !important;margin-bottom:var(--ffw-room) !important;}' +
+      '[data-ffw-end] *{visibility:hidden !important;}' +
+      '[data-ffw-end]::after{content:"Τέλος";position:absolute;left:0;right:0;top:0;text-align:center;' +
+      'font:14px/21px sans-serif;color:#8a8d91;}';
     (document.head || document.documentElement).appendChild(style);
   }
 
@@ -329,6 +335,36 @@
   // content streaming in from a scroll or pull-to-refresh — only has new posts to
   // decide; the rest already carry their mark from a previous pass and are skipped
   // outright, without even reading their source name.
+  // Facebook says in so many words when there is nothing more: "No more posts to fetch", under
+  // an "Add friends to see more" block (on-device capture). Asking for more after that only
+  // moves the page about. So the block goes, the words become a quiet "Τέλος" with room under
+  // it for the button to the top, and nothing more is asked for.
+  var ended = false;
+
+  function markEnd() {
+    var scroller = document.querySelector(SCROLLER_SELECTOR);
+    var rows = [];
+    for (var i = scroller ? loaderStart(scroller) : 0; scroller && i < scroller.children.length; i++) rows.push(scroller.children[i]);
+    var end = rows.filter(function (row) { return row.textContent.trim() === 'No more posts to fetch'; })[0];
+    ended = !!end;
+    // Facebook uses its elements again, so what was marked before is looked at anew.
+    document.querySelectorAll('[data-ffw-end],[data-ffw-more]').forEach(function (el) {
+      if (el !== end && (!end || rows.indexOf(el) < 0)) {
+        el.removeAttribute('data-ffw-end');
+        el.removeAttribute('data-ffw-more');
+      }
+    });
+    if (!end) return;
+    var size = 48;
+    try { size = window.NativeDisplay.getButtonSize() || size; } catch (e) { /* the default */ }
+    // The button stands 48 above the bottom edge.
+    end.style.setProperty('--ffw-room', (size + 64) + 'px');
+    end.setAttribute('data-ffw-end', '1');
+    rows.forEach(function (row) {
+      if (row.querySelector('[role="button"][aria-label="Find friends"]')) row.setAttribute('data-ffw-more', '1');
+    });
+  }
+
   function applyFilter(force) {
     if (!isFeedPage()) return;
     if (force) firsts.clear();
@@ -397,6 +433,7 @@
     if (restedHeight) restLoader(true);
     var gapsCollapsed = collapseGaps(scroller);
     collapseSeparators();
+    markEnd();
     console.log('[ffw] posts:', considered, '| sources:', resolved, '| hidden:', hiddenCount,
       '| verified:', verifiedHidden, '| unresolved-visible:', unresolvedVisible,
       '| gaps collapsed:', gapsCollapsed);
@@ -629,7 +666,7 @@
 
   function maybeLoadMore() {
     loadMoreTimer = null;
-    if (!filteringEnabled() || allowed.size === 0 || !isFeedPage()) {
+    if (!filteringEnabled() || allowed.size === 0 || !isFeedPage() || ended) {
       askEarly(false);
       showLoading(false);
       return;
@@ -704,7 +741,7 @@
   }
 
   function showLoading(on) {
-    if (!on || hasLoader() || !window.__ffwFeedInView()) {
+    if (!on || ended || hasLoader() || !window.__ffwFeedInView()) {
       if (loading) loading.style.display = 'none';
       return;
     }
