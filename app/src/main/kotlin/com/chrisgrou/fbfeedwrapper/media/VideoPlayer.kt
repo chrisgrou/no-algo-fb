@@ -112,6 +112,8 @@ fun VideoPlayer(
                             keepScreenOn = true
                         }
                     },
+                    // The view is made once; the player can be another by now.
+                    update = { it.player = player },
                     onRelease = { it.player = null },
                     modifier = Modifier.fillMaxSize(),
                 )

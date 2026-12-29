@@ -56,6 +56,8 @@
     // For a reel opened from another app: its video at once, without a tap. The page's own
     // address says which, where there are more; false until it is there.
     openFirst: function () {
+      // Asked again before the answer got back: once is all it may be opened.
+      if (playing) return true;
       if (!wanted()) return false;
       var videos = [].slice.call(document.querySelectorAll('[data-type="video"]'));
       var video = videos.filter(function (v) {
