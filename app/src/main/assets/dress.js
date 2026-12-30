@@ -91,24 +91,36 @@
     return [n >> 16, (n >> 8) & 255, n & 255].join(', ');
   }
 
-  // Rules already turned into ours, by <style> element: they are only ever added to.
-  var seen = new WeakMap();
+  // Facebook's class names don't stay with one colour: it takes its style sheets away and
+  // uses the same names again, so what was once blue may be a grey card later (on-device
+  // capture). So what each sheet says is kept by sheet, and ours follows what is there now.
+  var read = new WeakMap();
+  var sheetsBefore = [];
+  // Ours, by their selector.
+  var painted = new Map();
   var lastLook = '';
+  var PAINTED = /^\.(bg-s\d+|otf-\d+)::(before|after)$/;
 
-  function repaint(rule, colors) {
-    if (!/^\.(bg-s\d+|otf-\d+)::(before|after)$/.test(rule.selectorText || '')) return null;
+  function repaint(selector, said, colors) {
     var out = [];
-    var background = rgbOf(rule.style.backgroundColor);
+    var background = rgbOf(said.background);
     if (SURFACES[background]) out.push('background-color:' + SURFACES[background] + '!important');
     else if (BLUES.indexOf(background) >= 0) out.push('background-color:' + colors.strong + '!important');
     // The Like / Comment / Share pills.
-    else if (/^rgba\(255, 255, 255, 0\.09/.test(rule.style.backgroundColor) && rule.style.borderTopLeftRadius === '18px') {
+    else if (/^rgba\(255, 255, 255, 0\.09/.test(said.background || '') && said.radius === '18px') {
       out.push('background-color:rgba(' + hexToRgb(colors.accent) + ', 0.14)!important');
     }
-    var border = rgbOf(rule.style.borderTopColor);
+    var border = rgbOf(said.border);
     if (SURFACES[border]) out.push('border-color:' + SURFACES[border] + '!important');
     else if (BLUES.indexOf(border) >= 0) out.push('border-color:' + colors.accent + '!important');
-    return out.length ? 'html ' + rule.selectorText + '{' + out.join(';') + '}' : null;
+    return out.length ? 'html ' + selector + '{' + out.join(';') + '}' : null;
+  }
+
+  // A later rule changes only what it says itself.
+  function add(into, selector, said) {
+    var all = into.get(selector);
+    if (!all) into.set(selector, all = {});
+    for (var key in said) if (said[key]) all[key] = said[key];
   }
 
   function inlineColor(property, hex, value) {
@@ -166,25 +178,62 @@
   function paint(colors) {
     var key = colors.accent + colors.strong;
     var target = sheet('ffw-dress-style');
+    var changed = false;
     if (key !== lastLook) {
       lastLook = key;
-      seen = new WeakMap();
+      changed = true;
+      painted.clear();
       target.textContent = fixedRules(colors);
     }
+    var sheets = [];
     var styles = document.querySelectorAll('style');
     for (var i = 0; i < styles.length; i++) {
       var el = styles[i];
       if (el.id.indexOf('ffw-') === 0 || !el.sheet) continue;
       var rules;
       try { rules = el.sheet.cssRules; } catch (e) { continue; }
-      for (var j = seen.get(el) || 0; j < rules.length; j++) {
-        var ours = repaint(rules[j], colors);
-        // Added one by one: writing the whole sheet anew has the browser work out the
-        // colours of everything on the page again, for every batch of posts.
-        if (ours) target.sheet.insertRule(ours, target.sheet.cssRules.length);
+      var was = read.get(el.sheet);
+      if (!was || was.count > rules.length) {
+        read.set(el.sheet, was = { count: 0, says: new Map() });
+        changed = true;
       }
-      seen.set(el, rules.length);
+      for (var j = was.count; j < rules.length; j++) {
+        var rule = rules[j];
+        if (!PAINTED.test(rule.selectorText || '')) continue;
+        add(was.says, rule.selectorText, {
+          background: rule.style.backgroundColor,
+          radius: rule.style.borderTopLeftRadius,
+          border: rule.style.borderTopColor,
+        });
+        changed = true;
+      }
+      was.count = rules.length;
+      sheets.push(el.sheet);
     }
+    if (!changed && sheets.length === sheetsBefore.length && sheets.every(function (x, n) { return x === sheetsBefore[n]; })) return;
+    sheetsBefore = sheets;
+    var now = new Map();
+    sheets.forEach(function (x) {
+      read.get(x).says.forEach(function (said, selector) { add(now, selector, said); });
+    });
+    var wanted = new Map();
+    now.forEach(function (said, selector) {
+      var ours = repaint(selector, said, colors);
+      if (ours) wanted.set(selector, ours);
+    });
+    // Changed one by one: writing the whole sheet anew has the browser work out the colours
+    // of everything on the page again, for every batch of posts.
+    painted.forEach(function (ours, selector) {
+      if (wanted.get(selector) === ours.text) return;
+      var at = [].indexOf.call(target.sheet.cssRules, ours.rule);
+      if (at >= 0) target.sheet.deleteRule(at);
+      painted.delete(selector);
+    });
+    wanted.forEach(function (text, selector) {
+      if (painted.has(selector)) return;
+      var at = target.sheet.insertRule(text, target.sheet.cssRules.length);
+      painted.set(selector, { text: text, rule: target.sheet.cssRules[at] });
+    });
   }
 
   function markChoices() {
