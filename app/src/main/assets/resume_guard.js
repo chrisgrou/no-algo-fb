@@ -218,6 +218,18 @@
     var what = (post ? 'post ' + post.getAttribute('data-tracking-duration-id') + ' "' + mark(post).slice(0, 15) + '" ' : '') +
       'action ' + (on ? on.getAttribute('data-action-id') : 'none');
     record('tap on ' + what + ' | ' + before);
+    // A feed was seen to move a little after a reaction, with nothing here to say why.
+    var y = Math.round(window.scrollY);
+    var top = post ? Math.round(post.getBoundingClientRect().top) : 0;
+    var moves = [];
+    [300, 1000, 3000].forEach(function (ms) {
+      setTimeout(function () {
+        var now = Math.round(window.scrollY) - y;
+        var by = post && post.isConnected ? Math.round(post.getBoundingClientRect().top) - top : null;
+        moves.push(ms + 'ms: page ' + now + (by === null ? '' : ', post ' + by));
+        if (ms === 3000) record('  from y=' + y + ' | ' + moves.join(' | '));
+      }, ms);
+    });
     setTimeout(function () {
       var now = screen();
       record('  3s later: ' + (now === before ? 'nothing opened' : now) +
