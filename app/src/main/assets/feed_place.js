@@ -18,6 +18,8 @@
   // Facebook's own putting back may come a little after the feed itself.
   var FOR_MS = 1500;
   var TOP_MS = 2000;
+  // A tap that opens a post takes the feed away at once.
+  var LEFT_MS = 3000;
   var COMMENTS = '[role="button"][aria-label^="Comment"],[role="button"][aria-label*="to see comments"]';
   // Facebook's own took under 0.7 s where it was seen to work.
   var NOTHING_MS = 1300;
@@ -28,6 +30,9 @@
   var timer = null;
 
   function inView() { return !!window.__ffwFeedInView && window.__ffwFeedInView(); }
+
+  // A reaction's popup takes the feed away too, without going anywhere.
+  function elsewhere() { return location.pathname !== '/' && location.pathname !== ''; }
 
   function find() {
     var posts = document.querySelectorAll(POSTS);
@@ -80,7 +85,7 @@
   }
 
   function atTop() {
-    if (!tapped || !tapped.top0 || inView()) return;
+    if (!tapped || !tapped.top0 || inView() || !elsewhere()) return;
     // The feed may still be what is drawn, under the post's address.
     if (tapped.el.isConnected && tapped.el.getClientRects().length) return;
     if (!tapped.opened) tapped.opened = Date.now();
@@ -96,7 +101,11 @@
   function look() {
     atTop();
     if (!tapped.left) {
-      if (inView()) return;
+      // Still here: whatever takes the feed away later is not this tap's doing.
+      if (inView()) {
+        if (Date.now() - tapped.at > LEFT_MS) stop();
+        return;
+      }
       tapped.left = true;
       // Something did open, even if it is left again at once.
       clearTimeout(waiting);
@@ -104,7 +113,12 @@
       return;
     }
     if (!tapped.back) {
-      if (!inView()) return remember();
+      if (!inView()) {
+        if (elsewhere()) tapped.away = true;
+        return remember();
+      }
+      // Only a popup over the feed: nothing to put back.
+      if (!tapped.away) return stop();
       tapped.back = Date.now();
     }
     if (Date.now() - tapped.back > FOR_MS) return stop();
@@ -119,6 +133,8 @@
   window.addEventListener('click', function (e) {
     if (!e.isTrusted || !e.target.closest || !window.__ffwPostMark || !inView()) return;
     var post = e.target.closest(POSTS);
+    // Any tap on the feed is the end of what the one before was about.
+    if (tapped) stop();
     if (!post) return;
     // A comment shown in a post is marked like one.
     var comments = !!e.target.closest(COMMENTS);
@@ -131,7 +147,7 @@
     if (!mark) return;
     var key = keyOf(post, mark);
     openIfNothingDoes(post, e.target, key);
-    tapped = { mark: mark, top: post.getBoundingClientRect().top, left: false, back: 0,
+    tapped = { mark: mark, top: post.getBoundingClientRect().top, left: false, back: 0, away: false, at: Date.now(),
       el: post, top0: !comments, opened: 0, key: key, known: false };
     if (!timer) timer = setInterval(look, EVERY_MS);
   }, true);
