@@ -267,8 +267,10 @@
       var row = rows[j];
       if (row.querySelector('[data-tracking-duration-id]')) break;
       var composer = !!row.querySelector('[aria-label^="What\'s on your mind"],[aria-label^="Τι σκέφτ"]');
-      var stories = !!row.querySelector('.hscroller') &&
-        !!row.querySelector('[aria-label*="story" i],[aria-label*="ιστορί" i]');
+      // With only a story or two the row doesn't scroll and has no .hscroller (on-device
+      // capture); its first card says what it is.
+      var stories = !!row.querySelector('[aria-label="Create story"]') ||
+        !!row.querySelector('.hscroller') && !!row.querySelector('[aria-label*="story" i],[aria-label*="ιστορί" i]');
       if (!composer && !stories) continue;
       if (composer ? colors.hideComposer : colors.hideStories) mark(row, 'top');
       else row.removeAttribute(ROW);
